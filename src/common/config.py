@@ -15,6 +15,9 @@ DATABASE_URL = os.getenv(
 MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "http://mlflow:5000")
 MODEL_NAME = os.getenv("MODEL_NAME", "fraudazero")
 MODEL_ALIAS = os.getenv("MODEL_ALIAS", "champion")
-FRAUD_THRESHOLD = float(os.getenv("FRAUD_THRESHOLD", "0.5"))
+# Vazio/ausente = a API usa a tag `threshold` da versão do modelo (limiar da A8). Definido = sobrescreve.
+FRAUD_THRESHOLD = (
+    float(os.environ["FRAUD_THRESHOLD"]) if os.getenv("FRAUD_THRESHOLD") else None
+)
 
 DATA_DIR = os.getenv("DATA_DIR", "data")
