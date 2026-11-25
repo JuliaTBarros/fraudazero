@@ -1,4 +1,4 @@
-.PHONY: up down logs reset train check test fmt
+.PHONY: up down logs reset train check test test-unit fmt
 
 up:
 	docker compose up --build -d
@@ -20,6 +20,9 @@ check:
 
 test:
 	python -m pytest -q tests
+
+test-unit:  # testes unitários dentro da imagem (mesma pilha de ML da API), sem depender do .venv local
+	docker compose run --rm --no-deps -v ./tests:/app/tests api python -m pytest -q tests/test_unit.py
 
 fmt:
 	ruff format .

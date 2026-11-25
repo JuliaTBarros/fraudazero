@@ -1,0 +1,75 @@
+"""Testes unitários: não precisam dos serviços nem do dataset (`make test-unit`)."""
+
+import pytest
+
+# O .venv de desenvolvimento só tem ruff/pytest: sem a pilha de ML, pula (use `make test-unit`, que roda no contêiner).
+for _mod in ("numpy", "pandas", "sklearn", "matplotlib"):
+    pytest.importorskip(_mod)
+
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+
+from src import validation  # noqa: E402
+from src.common.schema import FEATURES  # noqa: E402
+from src.features import hour_of_day_cyclic, preprocessor  # noqa: E402
+
+
+def _fake_rows(n=200, seed=0):
+    rng = np.random.default_rng(seed)
+    df = pd.DataFrame(rng.normal(size=(n, len(FEATURES))), columns=FEATURES)
+    df["Time"] = np.arange(n) * 600.0
+    df["Amount"] = rng.exponential(50, n)
+    return df
+
+
+def test_features_contract():
+    assert FEATURES[0] == "Time" and FEATURES[-1] == "Amount" and len(FEATURES) == 30
+
+
+def test_hour_of_day_is_cyclic():
+    # 23h59 fica perto de 0h: a distância entre os dois pontos no círculo é pequena
+    out = hour_of_day_cyclic(np.array([[0.0], [86399.0], [43200.0]]))
+    assert out.shape == (3, 2)
+    assert np.linalg.norm(out[0] - out[1]) < 0.01
+    assert np.linalg.norm(out[0] - out[2]) == pytest.approx(2.0)
+
+
+def test_preprocessor_output_shape():
+    X = _fake_rows()
+    Xt = preprocessor().fit_transform(X)
+    assert Xt.shape == (len(X), 2 + 1 + 28)  # hora (sen/cos) + Amount + V1..V28
+    assert np.isfinite(Xt).all()
+
+
+def test_choose_threshold_maximizes_f1():
+    y = np.array([0, 0, 0, 0, 1, 1])
+    scores = np.array([0.1, 0.2, 0.3, 0.6, 0.7, 0.9])
+    t, p, r, f1 = validation.choose_threshold(y, scores)
+    assert (
+        t == pytest.approx(0.7) and p == 1.0 and r == 1.0 and f1 == pytest.approx(1.0)
+    )
+
+
+def test_metrics_use_pr_auc():
+    y = np.array([0, 0, 1, 1])
+    m = validation.metrics(y, np.array([0.1, 0.4, 0.35, 0.8]), threshold=0.5)
+    assert set(m) == {"pr_auc", "roc_auc", "recall", "precision", "f1"}
+    assert m["recall"] == 0.5 and m["precision"] == 1.0
+
+
+def test_split_dev_holdout_is_temporal():
+    X = _fake_rows(100)
+    y = pd.Series([0] * 100)
+    X_dev, _, X_hold, _ = validation.split_dev_holdout(X, y)
+    assert len(X_dev) == 80 and len(X_hold) == 20
+    assert X_dev["Time"].max() < X_hold["Time"].min()  # holdout é sempre posterior
+
+
+def test_simulator_tx_id_is_unique_per_execution():
+    sim = pytest.importorskip("embedded.simulator")
+    row = _fake_rows(1).iloc[0].to_dict() | {"Class": 0}
+    a = sim.make_payload(1000, 0, 0, row)
+    b = sim.make_payload(2000, 0, 0, row)  # contêiner reiniciado: nova execução
+    assert a["tx_id"] != b["tx_id"]
+    assert set(a) == {"tx_id", "ts", "features", "label"}
+    assert list(a["features"]) == FEATURES
