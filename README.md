@@ -9,9 +9,11 @@ Projeto da disciplina Aprendizado de Máquina (CESAR School, 2026.6, unidade 2a)
 | Nome e sobrenome | GitHub |
 |---|---|
 | Irvin Amilcar | [@usuario](https://github.com/usuario) |
-| Julia Torres de Barros | [@usuario](https://github.com/JuliaTBarros) |
+| Julia Torres de Barros | [@JuliaTBarros](https://github.com/JuliaTBarros) |
 | Matheus Martins Veríssimo | [@usuario](https://github.com/usuario) |
 | Vinícius José Matias marques | [@usuario](https://github.com/usuario) |
+
+<!-- TODO(entrega): preencher os usuários do GitHub que faltam (@usuario). A especificação exige nome e usuário de cada integrante. -->
 
 ## Descrição
 
@@ -19,7 +21,7 @@ O FraudaZero recebe transações por MQTT (publicadas por um simulador que repro
 
 - **Dados:** [Credit Card Fraud Detection](https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud) (ULB/Kaggle): ~285 mil transações, 0,17% de fraudes. Os primeiros 80% (por `Time`) formam o *bootstrap dataset*; os últimos 20% viram o fluxo simulado.
 - **Modelos:** baseline (regressão logística) e comparação entre KNN, Árvore de Decisão, Random Forest, AdaBoost e MLP, com validação temporal e estratificada e otimização de hiperparâmetros.
-- **Site do projeto:** _inserir link do Google Sites_
+- **Site do projeto:** _TODO(entrega): inserir link do Google Sites (obrigatório no README)_
 - **Relatório (formato SBC):** [`reports/`](reports/)
 
 ## Arquitetura
@@ -30,7 +32,7 @@ flowchart LR
     MQ --> SUB[Subscriber]
     SUB -->|/predict| API[API FastAPI]
     SUB --> PG[(Postgres)]
-    PG --> AF[Airflow<br/>DAG de treino]
+    PG -->|monitor| AF[Airflow<br/>DAG de treino]
     AF --> ML[MLflow<br/>experimentos e modelo]
     ML --> API
     API --> DASH[Dashboard<br/>Streamlit]
@@ -65,7 +67,15 @@ flowchart LR
    make up        # ou: docker compose up --build -d
    ```
    No Windows sem `make` (PowerShell ou CMD), use direto `docker compose up --build -d`. Os demais alvos do `Makefile` são só atalhos para comandos `docker compose`.
-4. Aguarde ~2–3 minutos. A DAG `fraudazero_pipeline` roda sozinha na primeira inicialização (prepara os dados, treina o baseline e registra o modelo). Para disparar de novo: `make train`.
+4. A DAG `fraudazero_pipeline` roda sozinha na primeira inicialização:
+
+   `ingest` → `prepare` → `baseline` → `final` → `reload_api` (e `monitor`, independente)
+
+   - Em ~3 minutos o baseline (regressão logística) já está registrado e servido pela API, e o simulador começa a publicar.
+   - Em ~15 minutos a tarefa `final` termina de treinar o modelo campeão (Random Forest otimizada, parâmetros em `src/best_params.json`), move o alias `champion` e a API passa a usá-lo com o limiar escolhido na validação (0,468518, gravado como tag da versão do modelo).
+   - Nas execuções seguintes, `final` só retreina se `src/best_params.json` mudar; `monitor` registra no MLflow (experimento `monitoramento`) as métricas ao vivo das transações pontuadas.
+
+   Para disparar de novo: `make train`.
 
 | Serviço | Endereço |
 |---|---|
@@ -76,7 +86,7 @@ flowchart LR
 | Postgres | `localhost:5433` (usuário e senha: `fraudazero`) |
 | Broker MQTT | `localhost:1883` |
 
-Outros comandos: `make logs`, `make down`, `make reset` (apaga os volumes e recomeça), `make test`.
+Outros comandos: `make logs`, `make down`, `make reset` (apaga os volumes e recomeça), `make test` (smoke test com os serviços de pé) e `make test-unit` (testes unitários dentro do contêiner).
 
 ## Ambiente de desenvolvimento
 
@@ -142,8 +152,9 @@ No Windows, use o Docker Desktop com o backend WSL2 e dê a ele pelo menos 6 GB 
 
 ## Problemas comuns
 
-- **Porta em uso:** altere o mapeamento de portas no `docker-compose.yml` (ex.: Postgres local ocupando a 5432 é a razão de usarmos 5433).
+- **Porta em uso:** altere o mapeamento de portas no `docker-compose.yml` (ex.: Postgres local ocupando a 5432 é a razão de usarmos 5433). A 8080 do Airflow costuma estar ocupada por outros projetos: troque para `"127.0.0.1:8081:8080"` num `compose.override.yml` local (não versionado).
 - **Dashboard vazio:** confira se o dataset está em `data/raw/creditcard.csv` e se a DAG rodou com sucesso no Airflow; o simulador só publica depois que `data/stream/stream.csv` existe.
 - **API responde 503:** o modelo ainda não foi registrado; aguarde a DAG ou rode `make train`.
+- **Limiar da API:** por padrão vem da tag `threshold` do modelo campeão. Para testar outro ponto de operação, defina `FRAUD_THRESHOLD` no `.env` e rode `make up` de novo.
 - **Linux, erro de permissão em `data/`:** `sudo chown -R 50000:0 data mlruns`.
 - **Recomeçar do zero:** `make reset && make up`.
