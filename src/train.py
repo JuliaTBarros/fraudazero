@@ -1,9 +1,10 @@
-"""CLI de dados e treino. Uso: python -m src.train {ingest|prepare|baseline|compare|tune|final|stream_test}
+"""CLI de dados e treino. Uso: python -m src.train {ingest|prepare|baseline|compare|tune|final|stream_test|monitor}
 
 Chamado pela DAG `fraudazero_pipeline` (venv /opt/train-venv no contêiner do Airflow).
 """
 
 import argparse
+import hashlib
 import json
 import time
 from pathlib import Path
@@ -606,6 +607,22 @@ def final():
     cfg = json.loads(BEST_PARAMS.read_text())
     name, threshold = cfg["champion"], cfg["threshold"]
     params = cfg["models"].get(name, {}).get("params", {})
+    config_sha = hashlib.sha256(
+        BEST_PARAMS.read_bytes().replace(b"\r\n", b"\n")
+    ).hexdigest()[:12]
+    mlflow.set_tracking_uri(config.MLFLOW_TRACKING_URI)
+    client = MlflowClient()
+    try:  # a DAG é diária: só retreina (~12 min) se best_params.json mudou desde o último campeão
+        current = client.get_model_version_by_alias(
+            config.MODEL_NAME, config.MODEL_ALIAS
+        )
+        if current.tags.get("best_params_sha") == config_sha:
+            print(
+                f"champion v{current.version} já reflete best_params.json ({config_sha}); nada a fazer"
+            )
+            return
+    except MlflowException:
+        pass  # ainda não há champion
     result = evaluate_and_log(
         build_model(name, params),
         run_name=f"{name}-champion",
@@ -615,9 +632,11 @@ def final():
         threshold=threshold,
     )
     version = result["info"].registered_model_version
-    client = MlflowClient()
     client.set_model_version_tag(
         config.MODEL_NAME, version, "threshold", str(threshold)
+    )
+    client.set_model_version_tag(
+        config.MODEL_NAME, version, "best_params_sha", config_sha
     )
     client.set_registered_model_alias(config.MODEL_NAME, config.MODEL_ALIAS, version)
     print(
@@ -667,6 +686,59 @@ def stream_test():
     print("stream (limiar 0,5):", at_05)
 
 
+def monitor():
+    """Monitoramento: métricas do modelo nas transações já pontuadas pela API e gravadas no Postgres.
+
+    Consome os dados novos que chegaram pelo MQTT (tabela `transactions`) e registra uma run no
+    experimento `monitoramento` (PR-AUC, recall, precisão e F1 ao vivo, taxa de falhas de pontuação,
+    latência). O `label` é usado só para medir, nunca como entrada do modelo.
+    """
+    from sqlalchemy import create_engine
+    from sqlalchemy.exc import SQLAlchemyError
+
+    try:
+        df = pd.read_sql(
+            "SELECT tx_id, received_at, label, score, is_fraud, latency_ms FROM transactions",
+            create_engine(config.DATABASE_URL),
+        )
+    except SQLAlchemyError as exc:  # tabela ainda não criada pelo subscriber
+        print(
+            f"monitor: tabela transactions indisponível ({exc.__class__.__name__}); nada a registrar"
+        )
+        return
+    scored = df.dropna(subset=["score", "label"])
+    print(f"monitor: {len(df)} transações, {len(scored)} pontuadas")
+    if scored.empty or scored["label"].nunique() < 2:
+        print(
+            "monitor: ainda não há transações pontuadas das duas classes; nada a registrar"
+        )
+        return
+    y, scores = scored["label"].astype(int), scored["score"]
+    pred = scored["is_fraud"].astype(bool)
+    live = validation.metrics(y, scores) | {
+        # métricas no limiar que a API realmente aplicou (coluna is_fraud)
+        "recall": float((pred & (y == 1)).sum() / max((y == 1).sum(), 1)),
+        "precision": float((pred & (y == 1)).sum() / max(pred.sum(), 1)),
+    }
+    live["f1"] = (
+        2 * live["precision"] * live["recall"] / (live["precision"] + live["recall"])
+        if live["precision"] + live["recall"]
+        else 0.0
+    )
+    mlflow.set_tracking_uri(config.MLFLOW_TRACKING_URI)
+    mlflow.set_experiment("monitoramento")
+    with mlflow.start_run(run_name="ao-vivo"):
+        mlflow.log_params(
+            {"n_rows": len(df), "n_scored": len(scored), "n_fraud": int(y.sum())}
+        )
+        mlflow.log_metrics({f"live_{k}": v for k, v in live.items()})
+        mlflow.log_metric("score_failure_rate", 1 - len(scored) / len(df))
+        if df["latency_ms"].notna().any():
+            mlflow.log_metric("latency_ms_p50", float(df["latency_ms"].median()))
+            mlflow.log_metric("latency_ms_p95", float(df["latency_ms"].quantile(0.95)))
+    print("monitor:", {k: round(v, 4) for k, v in live.items()})
+
+
 COMMANDS = {
     "ingest": ingest,
     "prepare": prepare,
@@ -676,6 +748,7 @@ COMMANDS = {
     "tune": tune,
     "final": final,
     "stream_test": stream_test,
+    "monitor": monitor,
 }
 
 if __name__ == "__main__":
