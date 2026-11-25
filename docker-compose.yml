@@ -68,6 +68,8 @@ services:
       - ./dags:/opt/airflow/dags
       - ./src:/opt/project/src
       - ./data:/opt/project/data
+      - ./reports:/opt/project/reports      # figuras geradas pelo treino (learning_curve, stream_test, tune)
+      - ./notebooks:/opt/project/notebooks  # `make notebooks` exporta os notebooks executados para HTML
     depends_on:
       postgres:
         condition: service_healthy
