@@ -6,6 +6,7 @@ Chamado pela DAG `fraudazero_pipeline` (venv /opt/train-venv no contêiner do Ai
 import argparse
 import hashlib
 import json
+import os
 import time
 from pathlib import Path
 
@@ -27,7 +28,7 @@ from sklearn.tree import DecisionTreeClassifier
 
 from src import validation
 from src.common import config
-from src.common.schema import TARGET
+from src.common.schema import FEATURES, TARGET
 from src.features import preprocessor
 
 DATA = Path(config.DATA_DIR)
@@ -39,24 +40,61 @@ BOOTSTRAP_FRACTION = (
 )
 
 
+# FORCE_RETRAIN=1 refaz prepare/baseline/final mesmo quando nada mudou (a DAG diária pula o que já está feito).
+FORCE = os.getenv("FORCE_RETRAIN", "0") == "1"
+
+
 def ingest():
-    """Valida a base bruta. TODO: incorporar ao treino as transações rotuladas gravadas no Postgres."""
+    """Valida a base bruta antes de qualquer treino: falha cedo, com mensagem clara, se algo estiver errado.
+
+    Checa: arquivo presente, colunas do contrato (FEATURES + Class), sem nulos, rótulo só 0/1 e as duas
+    classes presentes. As transações novas (Postgres) são consumidas pela DAG `fraudazero_monitor`.
+    """
     if not RAW.exists():
         raise FileNotFoundError(
             f"Dataset não encontrado em {RAW}. Veja o README (passo 2)."
         )
-    df = pd.read_csv(RAW, usecols=[TARGET])
-    print(f"ingest: {len(df)} linhas, {int(df[TARGET].sum())} fraudes")
+    df = pd.read_csv(RAW)
+    missing = [c for c in FEATURES + [TARGET] if c not in df.columns]
+    if missing:
+        raise ValueError(f"ingest: colunas ausentes em {RAW}: {missing}")
+    nulls = int(df[FEATURES + [TARGET]].isna().sum().sum())
+    labels = set(df[TARGET].unique())
+    if nulls or not labels <= {0, 1} or len(labels) < 2:
+        raise ValueError(
+            f"ingest: base inválida ({nulls} nulos; rótulos {sorted(labels)}, esperado 0 e 1)"
+        )
+    print(
+        f"ingest: {len(df)} linhas, {int(df[TARGET].sum())} fraudes"
+        f" ({df[TARGET].mean():.4%}), {int(df.duplicated().sum())} cópias exatas, 0 nulos"
+    )
+
+
+def _atomic_csv(df, path):
+    """Grava em arquivo temporário e renomeia: o simulador nunca lê um stream.csv pela metade."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".csv.tmp")
+    df.to_csv(tmp, index=False)
+    os.replace(tmp, path)
 
 
 def prepare():
-    """Ordena por Time e separa o bootstrap dataset (treino) do fluxo simulado (stream)."""
+    """Ordena por Time e separa o bootstrap dataset (treino) do fluxo simulado (stream).
+
+    Idempotente: se train.csv e stream.csv já existem e são mais novos que a base bruta, não refaz.
+    """
+    if (
+        not FORCE
+        and TRAIN.exists()
+        and STREAM.exists()
+        and min(TRAIN.stat().st_mtime, STREAM.stat().st_mtime) > RAW.stat().st_mtime
+    ):
+        print("prepare: train.csv e stream.csv já estão atualizados; nada a fazer")
+        return
     df = pd.read_csv(RAW).sort_values("Time").reset_index(drop=True)
     cut = int(len(df) * BOOTSTRAP_FRACTION)
-    TRAIN.parent.mkdir(parents=True, exist_ok=True)
-    STREAM.parent.mkdir(parents=True, exist_ok=True)
-    df.iloc[:cut].to_csv(TRAIN, index=False)
-    df.iloc[cut:].to_csv(STREAM, index=False)
+    _atomic_csv(df.iloc[:cut], TRAIN)
+    _atomic_csv(df.iloc[cut:], STREAM)
     print(f"prepare: treino={cut} linhas, stream={len(df) - cut} linhas")
 
 
@@ -184,7 +222,21 @@ def baseline_model():
 
 
 def baseline():
-    """Baseline registrado no MLflow. Vira `champion` só se ainda não houver um campeão."""
+    """Baseline registrado no MLflow. Vira `champion` só se ainda não houver um campeão.
+
+    A DAG é diária: se o baseline já foi registrado e já existe um `champion`, não retreina
+    (a regressão logística é determinística; refazer só criaria versões repetidas no registro).
+    """
+    mlflow.set_tracking_uri(config.MLFLOW_TRACKING_URI)
+    if not FORCE and _has_champion():
+        done = mlflow.search_runs(
+            experiment_names=["baseline"],
+            filter_string="attributes.run_name = 'logreg-baseline' AND attributes.status = 'FINISHED'",
+            max_results=1,
+        )
+        if len(done):
+            print(f"baseline já registrado (run {done.run_id.iloc[0]}); nada a fazer")
+            return
     result = evaluate_and_log(
         baseline_model(),
         run_name="logreg-baseline",
@@ -198,6 +250,14 @@ def baseline():
         register=True,
     )
     _set_champion_if_missing(result["info"].registered_model_version)
+
+
+def _has_champion():
+    try:
+        MlflowClient().get_model_version_by_alias(config.MODEL_NAME, config.MODEL_ALIAS)
+        return True
+    except MlflowException:
+        return False
 
 
 def _set_champion_if_missing(version):
@@ -616,7 +676,7 @@ def final():
         current = client.get_model_version_by_alias(
             config.MODEL_NAME, config.MODEL_ALIAS
         )
-        if current.tags.get("best_params_sha") == config_sha:
+        if not FORCE and current.tags.get("best_params_sha") == config_sha:
             print(
                 f"champion v{current.version} já reflete best_params.json ({config_sha}); nada a fazer"
             )
