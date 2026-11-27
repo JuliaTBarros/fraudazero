@@ -1,0 +1,181 @@
+"""Validação ponta a ponta da stack rodando (`make verify`). Só usa a biblioteca padrão do Python.
+
+Confere, na ordem do fluxo da solução:
+  1. API /health no ar e com o modelo carregado
+  2. Predição real no /predict (uma fraude e uma legítima do stream, se o arquivo existir)
+  3. Transações chegando no Postgres via MQTT -> subscriber (a contagem cresce em ~15 s)
+  4. MLflow com o modelo `fraudazero@champion` registrado
+  5. Airflow no ar (scheduler saudável)
+  6. Dashboard respondendo HTTP 200
+
+Uso: python scripts/verify_e2e.py   (endereços pelas variáveis API_URL, MLFLOW_URL, AIRFLOW_URL e
+DASHBOARD_URL; padrão = portas do docker-compose.yml em localhost). Sai com código 1 se algo falhar.
+"""
+
+import csv
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+API = os.getenv("API_URL", "http://localhost:8000")
+MLFLOW = os.getenv("MLFLOW_URL", "http://localhost:5001")
+AIRFLOW = os.getenv("AIRFLOW_URL", "http://localhost:8080")
+DASHBOARD = os.getenv("DASHBOARD_URL", "http://localhost:8501")
+MODEL, ALIAS = (
+    os.getenv("MODEL_NAME", "fraudazero"),
+    os.getenv("MODEL_ALIAS", "champion"),
+)
+WAIT_S = int(os.getenv("VERIFY_WAIT_S", "15"))
+FEATURES = ["Time"] + [f"V{i}" for i in range(1, 29)] + ["Amount"]
+
+results = []
+
+
+def check(name):
+    """Decorador: roda a checagem, guarda PASS/FAIL e o detalhe, e nunca interrompe as próximas."""
+
+    def wrap(fn):
+        try:
+            ok, detail = fn()
+        except Exception as exc:  # noqa: BLE001 - toda falha vira FAIL com a mensagem
+            ok, detail = False, f"{exc.__class__.__name__}: {exc}"
+        results.append((ok, name, detail))
+        print(f"{'PASS' if ok else 'FAIL'}  {name}: {detail}")
+        return fn
+
+    return wrap
+
+
+def http(url, payload=None, timeout=10):
+    data = json.dumps(payload).encode() if payload is not None else None
+    req = urllib.request.Request(
+        url, data=data, headers={"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        body = resp.read().decode()
+        return resp.status, body
+
+
+def psql(sql):
+    if shutil.which("docker") is None:
+        raise RuntimeError("comando `docker` não encontrado no PATH")
+    out = subprocess.run(
+        ["docker", "compose", "exec", "-T", "postgres", "psql", "-U", "fraudazero"]
+        + ["-d", "fraudazero", "-tAc", sql],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if out.returncode:
+        raise RuntimeError(out.stderr.strip() or "docker compose exec falhou")
+    return out.stdout.strip()
+
+
+def stream_examples():
+    """Primeira fraude e primeira legítima do stream.csv (as mesmas usadas na verificação da A8)."""
+    path = ROOT / "data" / "stream" / "stream.csv"
+    found = {}
+    if path.exists():
+        with path.open(newline="") as f:
+            for row in csv.DictReader(f):
+                label = int(float(row["Class"]))
+                found.setdefault(label, {k: float(row[k]) for k in FEATURES})
+                if len(found) == 2:
+                    break
+    return found
+
+
+print(f"FraudaZero: verificação ponta a ponta ({time.strftime('%d/%m/%Y %H:%M:%S')})\n")
+
+
+@check("API /health")
+def _():
+    status, body = http(f"{API}/health")
+    h = json.loads(body)
+    detail = f"HTTP {status}, model_loaded={h.get('model_loaded')}, versão={h.get('model_version')}, limiar={h.get('threshold')}"
+    return status == 200 and h.get("model_loaded") is True, detail
+
+
+@check("Inferência real no /predict")
+def _():
+    examples = stream_examples()
+    if not examples:  # sem o stream local: pelo menos valida o formato da resposta
+        examples = {None: {f: 0.0 for f in FEATURES}}
+    parts, ok = [], True
+    for label, features in sorted(examples.items(), key=lambda kv: str(kv[0])):
+        status, body = http(f"{API}/predict", {"features": features})
+        r = json.loads(body)
+        ok &= status == 200 and 0.0 <= r["score"] <= 1.0 and "threshold" in r
+        name = {1: "fraude real", 0: "legítima real", None: "features zeradas"}[label]
+        parts.append(f"{name} -> score {r['score']:.4f}, is_fraud={r['is_fraud']}")
+    return ok, "; ".join(parts) + f" (limiar {r['threshold']})"
+
+
+@check(f"Postgres recebendo transações via MQTT (espera {WAIT_S} s)")
+def _():
+    before = int(psql("SELECT count(*) FROM transactions"))
+    time.sleep(WAIT_S)
+    after, scored, last = psql(
+        "SELECT count(*), count(score), coalesce(round(extract(epoch FROM now() - max(received_at))), -1)"
+        " FROM transactions"
+    ).split("|")
+    after, scored = int(after), int(scored)
+    detail = (
+        f"{before} -> {after} linhas (+{after - before} em {WAIT_S} s), "
+        f"{scored / max(after, 1):.1%} com score, última há {last} s"
+    )
+    return after > before and scored > 0, detail
+
+
+@check(f"MLflow com {MODEL}@{ALIAS}")
+def _():
+    status, body = http(
+        f"{MLFLOW}/api/2.0/mlflow/registered-models/alias?name={MODEL}&alias={ALIAS}"
+    )
+    mv = json.loads(body)["model_version"]
+    tags = {t["key"]: t["value"] for t in mv.get("tags", [])}
+    status_r, body_r = http(f"{MLFLOW}/api/2.0/mlflow/runs/get?run_id={mv['run_id']}")
+    run_name = json.loads(body_r)["run"]["info"].get("run_name", "?")
+    return status == 200, (
+        f"versão {mv['version']}, run {run_name}, limiar (tag) {tags.get('threshold', 'sem tag')}"
+    )
+
+
+@check("Airflow (webserver e scheduler)")
+def _():
+    status, body = http(f"{AIRFLOW}/health")
+    h = json.loads(body)
+    sched = h.get("scheduler", {}).get("status")
+    db = h.get("metadatabase", {}).get("status")
+    return status == 200 and sched == "healthy", f"metadatabase={db}, scheduler={sched}"
+
+
+@check("Dashboard HTTP 200")
+def _():
+    status, _ = http(DASHBOARD)
+    h_status, h_body = http(f"{DASHBOARD}/_stcore/health")
+    return (
+        status == 200 and h_body.strip() == "ok",
+        f"HTTP {status}, /_stcore/health={h_body.strip()}",
+    )
+
+
+failed = [name for ok, name, _ in results if not ok]
+print("\n" + "-" * 60)
+for ok, name, _ in results:
+    print(f"[{'x' if ok else ' '}] {name}")
+print("-" * 60)
+if failed:
+    print(
+        f"{len(failed)} de {len(results)} checagens falharam. Veja `make logs` e docs/DEMO.md (plano B)."
+    )
+    sys.exit(1)
+print(f"Tudo certo: {len(results)} de {len(results)} checagens passaram.")
