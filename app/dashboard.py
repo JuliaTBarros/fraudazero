@@ -22,7 +22,14 @@ st.html(f"<style>{(Path(__file__).parent / 'style.css').read_text()}</style>")
 st.title("FraudaZero")
 st.caption("Detecção de fraude em transações de cartão em tempo real")
 
-engine = create_engine(config.DATABASE_URL, pool_pre_ping=True)
+
+@st.cache_resource
+def get_engine():
+    # um pool de conexões por processo (sem cache, cada interação na página criava um pool novo)
+    return create_engine(config.DATABASE_URL, pool_pre_ping=True)
+
+
+engine = get_engine()
 QUERY = text(
     "SELECT tx_id, received_at, label, score, is_fraud, latency_ms"
     " FROM transactions ORDER BY received_at DESC LIMIT :n"
