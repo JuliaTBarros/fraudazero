@@ -2,7 +2,8 @@
 
 - `01_eda.ipynb`: EDA do bootstrap dataset (`data/processed/train.csv`), com estatísticas descritivas, tratamento justificado e no mínimo 5 visualizações interpretadas.
 - `02_experimentos.ipynb`: protocolo de validação e baseline (holdout temporal, 5-fold estratificado, estabilidade, limiares).
-- `03_comparacao.ipynb`: comparação dos modelos (KNN, Árvore, Random Forest, AdaBoost, MLP), lida das runs do MLflow (gerado por `scripts/build_nb03.py`).
+- `03_comparacao.ipynb`: comparação dos modelos (KNN, Árvore, Random Forest, AdaBoost, MLP), lida das runs do MLflow, com curvas PR e ROC, matrizes de confusão e treino × validação (gerado por `scripts/build_nb03.py`).
+- `04_otimizacao_campeao.ipynb`: otimização de hiperparâmetros (Optuna TPE × Random Search), campeão, limiar, teste final no stream e curva de aprendizado (gerado por `scripts/build_nb04.py`; roda sem dataset e sem MLflow).
 
 Antes do primeiro commit: `nbstripout --install` (remove as saídas dos notebooks e evita conflitos de merge).
 
