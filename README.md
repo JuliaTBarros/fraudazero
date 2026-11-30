@@ -166,7 +166,7 @@ No Windows, use o Docker Desktop com o backend WSL2 e dê a ele pelo menos 6 GB 
 
 ## Problemas comuns
 
-- **Porta em uso:** altere o mapeamento de portas no `docker-compose.yml` (ex.: Postgres local ocupando a 5432 é a razão de usarmos 5433). A 8080 do Airflow costuma estar ocupada por outros projetos: troque para `"127.0.0.1:8081:8080"` num `compose.override.yml` local (não versionado).
+- **Porta em uso:** altere o mapeamento de portas no `docker-compose.yml` (ex.: Postgres local ocupando a 5432 é a razão de usarmos 5433). A 8080 do Airflow costuma estar ocupada por outros projetos: crie um `.env` (copiando o `.env.example`) com `AIRFLOW_PORT=8081` e rode `make up` de novo; o Airflow fica em http://localhost:8081 (para o `make verify`, exporte a mesma variável).
 - **Dashboard vazio:** confira se o dataset está em `data/raw/creditcard.csv` e se a DAG rodou com sucesso no Airflow; o simulador só publica depois que `data/stream/stream.csv` existe.
 - **API responde 503:** o modelo ainda não foi registrado; aguarde a DAG ou rode `make train`.
 - **Demo com mais fraudes na tela:** com o padrão (`SIM_INTERVAL_S=0.5`, 2 transações/s) aparece em média uma fraude a cada ~6 min, porque o fluxo tem 0,13% de fraudes. Para a apresentação, use `SIM_INTERVAL_S=0.05` no `.env` (~20 transações/s, uma fraude a cada ~40 s) e `make up`.

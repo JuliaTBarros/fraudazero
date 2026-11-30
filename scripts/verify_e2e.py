@@ -26,7 +26,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 API = os.getenv("API_URL", "http://localhost:8000")
 MLFLOW = os.getenv("MLFLOW_URL", "http://localhost:5001")
-AIRFLOW = os.getenv("AIRFLOW_URL", "http://localhost:8080")
+AIRFLOW = os.getenv(
+    "AIRFLOW_URL", f"http://localhost:{os.getenv('AIRFLOW_PORT', '8080')}"
+)
 DASHBOARD = os.getenv("DASHBOARD_URL", "http://localhost:8501")
 MODEL, ALIAS = (
     os.getenv("MODEL_NAME", "fraudazero"),
