@@ -1,7 +1,9 @@
-"""DAG do FraudaZero: ingestão, preparação, treino (baseline + campeão), recarga da API e monitoramento.
+"""DAGs do FraudaZero.
 
-ingest -> prepare -> baseline -> final -> reload_api
-monitor (independente): métricas ao vivo das transações que chegaram pelo MQTT e foram gravadas no Postgres.
+- `fraudazero_pipeline` (diária): ingest -> prepare -> baseline -> final -> reload_api.
+  Idempotente: cada etapa pula o que já está feito (FORCE_RETRAIN=1 refaz tudo).
+- `fraudazero_monitor` (de hora em hora): consome as transações novas que chegaram pelo MQTT e foram
+  pontuadas pela API (tabela `transactions`) e registra as métricas ao vivo no MLflow (`monitoramento`).
 """
 
 from datetime import datetime, timedelta
@@ -38,8 +40,20 @@ with DAG(
     )
     reload_api = BashOperator(
         task_id="reload_api",
-        bash_command="curl -sf -X POST http://api:8000/reload || echo 'API ainda indisponível'",
+        # falha visível se a API não recarregar (antes o `|| echo` deixava a tarefa verde mesmo assim)
+        bash_command="curl -sf --retry 6 --retry-delay 10 --retry-all-errors -X POST http://api:8000/reload",
     )
-    monitor = BashOperator(task_id="monitor", bash_command=f"{TRAIN} monitor")
 
     ingest >> prepare >> baseline >> final >> reload_api
+
+with DAG(
+    dag_id="fraudazero_monitor",
+    start_date=datetime(2026, 1, 1),
+    schedule="@hourly",
+    catchup=False,
+    max_active_runs=1,
+    default_args={"retries": 1, "retry_delay": timedelta(minutes=2)},
+    tags=["fraudazero"],
+    doc_md="Métricas ao vivo (PR-AUC, recall, precisão, F1, falhas, latência) no experimento `monitoramento`.",
+) as monitor_dag:
+    BashOperator(task_id="monitor", bash_command=f"{TRAIN} monitor")
