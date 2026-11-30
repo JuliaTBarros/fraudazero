@@ -40,6 +40,29 @@ Legenda: ✅ atende · 🟡 atende com ressalva · ❌ falta
 7. **Testes unitários** (`tests/test_unit.py` e `make test-unit`): contrato de features, hora cíclica, pré-processador, `choose_threshold`, métricas, corte temporal e `tx_id` do simulador. Rodam no contêiner; no `.venv` só com ruff/pytest eles são pulados.
 8. **Documentação:** README (DAG nova, tempo da primeira execução, limiar, porta 8080, `make test-unit`, TODOs de entrega destacados), `notebooks/README.md` (notebook 03 e exportação para HTML) e este arquivo.
 
+## 2b. Varredura de melhorias (segunda rodada)
+
+| Área | Problema encontrado | Melhoria |
+|---|---|---|
+| API | A RF foi treinada com `n_jobs=-1`; pontuando uma transação por vez, cada predição abria um pool de threads | `n_jobs=1` na inferência (mesmo resultado). Medido numa RF equivalente com 400 árvores, em máquina de 2 núcleos: **92 → 24 ms por transação**. Com mais núcleos, o ganho é maior |
+| API | Se o `reload_api` falhasse, a API ficava servindo o modelo antigo até reiniciar; sem modelo, cada transação batia no MLflow | Confere o alias `champion` a cada `MODEL_REFRESH_S` (60 s) e recarrega se a versão mudou; sem modelo, tenta no máximo a cada 10 s; carregamento protegido por lock |
+| DAG | `reload_api` tinha `\|\| echo`: a tarefa ficava verde mesmo com a API fora | `curl` com 6 tentativas e falha visível |
+| DAG | Execução diária retreinava o baseline e regravava os CSVs todo dia (versões repetidas no registro) | `prepare`, `baseline` e `final` pulam o que já está feito; `FORCE_RETRAIN=1` refaz |
+| DAG | `monitor` só rodava uma vez por dia | DAG própria, `fraudazero_monitor`, de hora em hora |
+| Dados | `ingest` só contava linhas | Valida colunas do contrato, nulos e rótulos (falha cedo com mensagem clara) |
+| Dados | Corrida na 1ª subida: o simulador podia ler o `stream.csv` ainda sendo gravado | Gravação atômica (arquivo temporário + `os.replace`) |
+| Subscriber | Transação gravada sem score (API fora ou sem modelo) ficava sem previsão para sempre | Thread que repontua as linhas sem score a cada 30 s |
+| Subscriber | Mensagem fora do contrato derrubava o processo; reinício perdia as mensagens publicadas no meio-tempo | Mensagem inválida é descartada com log; sessão MQTT persistente (`client_id` fixo, `clean_session=False`), e o broker guarda as mensagens QoS 1 |
+| Subscriber | Uma conexão HTTP nova por transação | `requests.Session` (conexão reaproveitada) |
+| Compose | `depends_on: service_started` não garantia MLflow/API de pé; sem limite de logs | Healthchecks no MLflow e na API, `service_healthy` nas dependências; rotação de logs (3 × 10 MB por serviço) |
+| Compose | RAM: MLflow e Airflow com 4 workers gunicorn cada | 2 workers em cada (o `CLAUDE.md` aponta a RAM como a principal armadilha) |
+| Dashboard | Um pool de conexões novo a cada interação | `st.cache_resource` |
+| Qualidade | Nada rodava sozinho | GitHub Actions (`.github/workflows/ci.yml`): `ruff format --check`, `docker compose config` e testes em cada push/PR; 11 testes unitários (antes 7) |
+| Script A8 | Saída do terminal com rótulos trocados (registrado na S2.8) | Rótulos corrigidos ("limiar publicado", "limiar exato") |
+| Demo | ~1 fraude a cada 6 min no ritmo padrão | Dica no README: `SIM_INTERVAL_S=0.05` para a apresentação |
+
+**De propósito, não mudou:** a ordenação do `prepare` (trocar o algoritmo de ordenação poderia mudar a ordem de transações com o mesmo `Time` e deixar de reproduzir os números do relatório), os contratos (MQTT, `/predict`, tabela) e as versões fixadas do stack.
+
 ## 3. O que ainda falta, por prioridade
 
 | # | Pendência | Por que importa | Como fazer |
