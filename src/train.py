@@ -1,4 +1,4 @@
-"""CLI de dados e treino. Uso: python -m src.train {ingest|prepare|baseline|compare|tune|final|stream_test|monitor|learning_curve}
+"""CLI de dados e treino. Uso: python -m src.train {ingest|prepare|baseline|compare|tune|final|stream_test|monitor|learning_curve|backfill_artifacts}
 
 Chamado pela DAG `fraudazero_pipeline` (venv /opt/train-venv no contêiner do Airflow).
 """
@@ -109,8 +109,9 @@ def evaluate_and_log(
     - `train_*`: as mesmas no desenvolvimento (comparar com as de validação = diagnóstico de overfitting)
     - `cv_valid_*_mean/std` e `cv_train_*_mean/std`: stratified 5-fold SÓ no desenvolvimento
     - `fit_seconds` (treino no desenvolvimento), `predict_seconds` (pontuar o holdout) e `predict_ms_per_1k`
-    Artefatos: matriz de confusão e curva PR (holdout), `cv_folds.csv`, `holdout_scores.csv`
-    e o modelo treinado em todo o train.csv (desenvolvimento + holdout).
+    Artefatos: matriz de confusão, curva PR e curva ROC (holdout), importância das variáveis
+    (`feature_importance.png/.csv`, quando o modelo expõe), `cv_folds.csv`, `cv_temporal_folds.csv`,
+    `holdout_scores.csv` e o modelo treinado em todo o train.csv (desenvolvimento + holdout).
     Use o mesmo `experiment` para todos os modelos de uma comparação (ex.: "comparacao").
     """
     X, y = validation.load_train()
@@ -153,8 +154,24 @@ def evaluate_and_log(
                 validation.plot_confusion(y_valid, scores, threshold),
             ),
             ("pr_curve.png", validation.plot_pr_curve(y_valid, scores, name=run_name)),
+            (
+                "roc_curve.png",
+                validation.plot_roc_curve(y_valid, scores, name=run_name),
+            ),
         ]:
             mlflow.log_figure(fig, name)
+            plt.close(fig)
+        importance = validation.feature_importance(final)
+        if (
+            importance is not None
+        ):  # árvores, RF, AdaBoost e logística (KNN e MLP não expõem)
+            mlflow.log_text(
+                importance.rename("importance").to_csv(), "feature_importance.csv"
+            )
+            fig = validation.plot_feature_importance(
+                importance, f"Importância das variáveis: {run_name}"
+            )
+            mlflow.log_figure(fig, "feature_importance.png")
             plt.close(fig)
         info = mlflow.sklearn.log_model(
             final,
@@ -640,13 +657,15 @@ def tune(*names, n_trials=TUNE_TRIALS):
 
         strategy, best = max(studies.items(), key=lambda kv: kv[1].best_value)
         params = SPACES[name](optuna.trial.FixedTrial(best.best_params))
-        evaluate_and_log(
+        tuned = evaluate_and_log(
             build_model(name, params),
             run_name=f"{name}-tuned",
             params={"model": name, "strategy": strategy}
             | {k: str(v) for k, v in params.items()},
             experiment="otimizacao",
         )
+        with mlflow.start_run(run_id=tuned["info"].run_id):
+            _log_tuning_figures(name)
         saved = json.loads(BEST_PARAMS.read_text()) if BEST_PARAMS.exists() else {}
         saved.setdefault("models", {})[name] = {
             "params": params,
@@ -656,6 +675,64 @@ def tune(*names, n_trials=TUNE_TRIALS):
             "tune_cv": TUNE_CV,
         }
         BEST_PARAMS.write_text(json.dumps(saved, indent=2) + "\n")
+
+
+def _log_tuning_figures(name):
+    """Na run ativa: histórico da busca e importância dos hiperparâmetros (reports/figs/opt_*)."""
+    for kind in ("historico", "importancia"):
+        path = FIGS / f"opt_{name}_{kind}.png"
+        if path.exists():
+            mlflow.log_artifact(str(path), artifact_path="tuning")
+
+
+def backfill_artifacts():
+    """Completa runs ANTIGAS com os artefatos visuais novos, sem retreinar nada.
+
+    Para cada run com `holdout_scores.csv` em baseline/comparacao/otimizacao/campeao: grava a curva ROC
+    (a partir dos scores já salvos) e a importância das variáveis (a partir do modelo já salvo), se ainda
+    não existirem. Nas runs `*-tuned`, anexa as figuras da otimização. Rodar uma vez: `make mlflow-artifacts`.
+    """
+    mlflow.set_tracking_uri(config.MLFLOW_TRACKING_URI)
+    client = MlflowClient()
+    runs = mlflow.search_runs(
+        experiment_names=["baseline", "comparacao", "otimizacao", "campeao"]
+    )
+    for _, run in runs.iterrows():
+        run_id, run_name = run.run_id, run["tags.mlflow.runName"]
+        files = {a.path for a in client.list_artifacts(run_id)}
+        if "holdout_scores.csv" not in files:
+            continue  # runs de estudo/trials da otimização: sem modelo nem scores
+        added = []
+        with mlflow.start_run(run_id=run_id):
+            if "roc_curve.png" not in files:
+                s = pd.read_csv(
+                    mlflow.artifacts.download_artifacts(
+                        run_id=run_id, artifact_path="holdout_scores.csv"
+                    )
+                )
+                fig = validation.plot_roc_curve(s["y"], s["score"], name=run_name)
+                mlflow.log_figure(fig, "roc_curve.png")
+                plt.close(fig)
+                added.append("roc_curve.png")
+            if "feature_importance.png" not in files and "model" in files:
+                importance = validation.feature_importance(
+                    mlflow.sklearn.load_model(f"runs:/{run_id}/model")
+                )
+                if importance is not None:
+                    mlflow.log_text(
+                        importance.rename("importance").to_csv(),
+                        "feature_importance.csv",
+                    )
+                    fig = validation.plot_feature_importance(
+                        importance, f"Importância das variáveis: {run_name}"
+                    )
+                    mlflow.log_figure(fig, "feature_importance.png")
+                    plt.close(fig)
+                    added.append("feature_importance.png")
+            if run_name.endswith("-tuned") and "tuning" not in files:
+                _log_tuning_figures(run_name.removesuffix("-tuned"))
+                added.append("tuning/")
+        print(f"{run_name} ({run_id[:8]}): {', '.join(added) or 'já completo'}")
 
 
 def final():
@@ -914,6 +991,7 @@ COMMANDS = {
     "stream_test": stream_test,
     "monitor": monitor,
     "learning_curve": learning_curve,
+    "backfill_artifacts": backfill_artifacts,
 }
 
 if __name__ == "__main__":
