@@ -90,11 +90,14 @@ flowchart LR
 
 Outros comandos: `make logs`, `make down`, `make reset` (apaga os volumes e recomeça), `make test` (smoke test com os serviços de pé) e `make test-unit` (testes unitários dentro do contêiner).
 
-Com os serviços de pé, dois comandos geram insumos do relatório dentro do contêiner do Airflow:
+Para conferir a stack inteira (API, inferência, MQTT → Postgres, MLflow, Airflow e dashboard): `make verify` (ou `python scripts/verify_e2e.py`). Roteiro da apresentação: [`docs/DEMO.md`](docs/DEMO.md).
+
+Com os serviços de pé, estes comandos geram insumos do relatório dentro do contêiner do Airflow:
 
 | Comando | O que faz | Sem `make` (PowerShell) |
 |---|---|---|
 | `make learning-curve` | Curva de aprendizado (A9): `reports/figs/a9_curva_aprendizado.{png,csv}` e run no experimento `diagnostico` do MLflow (~10 min) | `docker compose exec airflow bash -c 'cd /opt/project && PYTHONPATH=/opt/project /opt/train-venv/bin/python -m src.train learning_curve'` |
+| `make mlflow-artifacts` | Completa as runs já registradas com curva ROC, importância das variáveis e figuras da otimização, sem retreinar | `docker compose exec airflow bash -c 'cd /opt/project && PYTHONPATH=/opt/project /opt/train-venv/bin/python -m src.train backfill_artifacts'` |
 | `make notebooks` | Executa os notebooks e salva em `reports/notebooks/*.html` | `docker compose exec airflow bash -c 'cd /opt/project && for nb in notebooks/0*.ipynb; do PYTHONPATH=/opt/project /opt/train-venv/bin/jupyter nbconvert --to html --execute --ExecutePreprocessor.timeout=-1 --output-dir reports/notebooks $nb; done'` |
 
 O notebook 03 lê as runs do experimento `comparacao`, que não são recriadas pela DAG: exporte-o na máquina que tem o histórico do MLflow (ou rode antes `python -m src.train compare`).
