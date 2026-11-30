@@ -8,12 +8,13 @@ Projeto da disciplina Aprendizado de Máquina (CESAR School, 2026.6, unidade 2a)
 
 | Nome e sobrenome | GitHub |
 |---|---|
-| Irvin Amilcar | [@usuario](https://github.com/usuario) |
+| Irvin Amilcar | [@IrvinAmilcar](https://github.com/IrvinAmilcar) |
+| Jeronimo Rossi | _TODO: @usuário_ |
 | Julia Torres de Barros | [@JuliaTBarros](https://github.com/JuliaTBarros) |
-| Matheus Martins Veríssimo | [@usuario](https://github.com/usuario) |
-| Vinícius José Matias marques | [@usuario](https://github.com/usuario) |
+| Matheus Martins Veríssimo | _TODO: @usuário_ |
+| Vinícius José Matias Marques | _TODO: @usuário_ |
 
-<!-- TODO(entrega): preencher os usuários do GitHub que faltam (@usuario). A especificação exige nome e usuário de cada integrante. -->
+<!-- TODO(entrega): trocar os "_TODO: @usuário_" pelo link do perfil, no formato [@login](https://github.com/login). A especificação exige nome e usuário de cada integrante. -->
 
 ## Descrição
 
@@ -21,8 +22,8 @@ O FraudaZero recebe transações por MQTT (publicadas por um simulador que repro
 
 - **Dados:** [Credit Card Fraud Detection](https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud) (ULB/Kaggle): ~285 mil transações, 0,17% de fraudes. Os primeiros 80% (por `Time`) formam o *bootstrap dataset*; os últimos 20% viram o fluxo simulado.
 - **Modelos:** baseline (regressão logística) e comparação entre KNN, Árvore de Decisão, Random Forest, AdaBoost e MLP, com validação temporal e estratificada e otimização de hiperparâmetros.
-- **Site do projeto:** _TODO(entrega): inserir link do Google Sites (obrigatório no README)_
-- **Relatório (formato SBC):** [`reports/`](reports/)
+- **Site do projeto:** _TODO(entrega): inserir link do Google Sites (obrigatório no README). Roteiro do conteúdo em [`docs/GOOGLE_SITES.md`](docs/GOOGLE_SITES.md)_
+- **Relatório (formato SBC):** [`reports/`](reports/) · resultados finais com a origem de cada número: [`reports/resultados.md`](reports/resultados.md) · notebooks executados (HTML): [`reports/notebooks/`](reports/notebooks/)
 
 ## Arquitetura
 
@@ -88,6 +89,15 @@ flowchart LR
 
 Outros comandos: `make logs`, `make down`, `make reset` (apaga os volumes e recomeça), `make test` (smoke test com os serviços de pé) e `make test-unit` (testes unitários dentro do contêiner).
 
+Com os serviços de pé, dois comandos geram insumos do relatório dentro do contêiner do Airflow:
+
+| Comando | O que faz | Sem `make` (PowerShell) |
+|---|---|---|
+| `make learning-curve` | Curva de aprendizado (A9): `reports/figs/a9_curva_aprendizado.{png,csv}` e run no experimento `diagnostico` do MLflow (~10 min) | `docker compose exec airflow bash -c 'cd /opt/project && PYTHONPATH=/opt/project /opt/train-venv/bin/python -m src.train learning_curve'` |
+| `make notebooks` | Executa os notebooks e salva em `reports/notebooks/*.html` | `docker compose exec airflow bash -c 'cd /opt/project && for nb in notebooks/0*.ipynb; do PYTHONPATH=/opt/project /opt/train-venv/bin/jupyter nbconvert --to html --execute --ExecutePreprocessor.timeout=-1 --output-dir reports/notebooks $nb; done'` |
+
+O notebook 03 lê as runs do experimento `comparacao`, que não são recriadas pela DAG: exporte-o na máquina que tem o histórico do MLflow (ou rode antes `python -m src.train compare`).
+
 ## Ambiente de desenvolvimento
 
 Os serviços rodam no Docker. Localmente, cada integrante só precisa de Python 3.11 e de um `.venv` com as ferramentas de desenvolvimento (`ruff`, `pytest`, `nbstripout`). O hook do Claude Code formata os `.py` usando o `ruff` desse `.venv`.
@@ -112,7 +122,7 @@ python3.11 -m venv .venv
 source .venv/bin/activate
 pip install ruff pytest nbstripout requests
 nbstripout --install
-sudo chown -R 50000:0 data mlruns   # permite que o Airflow escreva em data/ e mlruns/
+sudo chown -R 50000:0 data mlruns reports   # permite que o Airflow escreva em data/, mlruns/ e reports/
 ```
 
 ### Windows (PowerShell)
@@ -156,5 +166,5 @@ No Windows, use o Docker Desktop com o backend WSL2 e dê a ele pelo menos 6 GB 
 - **Dashboard vazio:** confira se o dataset está em `data/raw/creditcard.csv` e se a DAG rodou com sucesso no Airflow; o simulador só publica depois que `data/stream/stream.csv` existe.
 - **API responde 503:** o modelo ainda não foi registrado; aguarde a DAG ou rode `make train`.
 - **Limiar da API:** por padrão vem da tag `threshold` do modelo campeão. Para testar outro ponto de operação, defina `FRAUD_THRESHOLD` no `.env` e rode `make up` de novo.
-- **Linux, erro de permissão em `data/`:** `sudo chown -R 50000:0 data mlruns`.
+- **Linux, erro de permissão em `data/` ou `reports/`:** `sudo chown -R 50000:0 data mlruns reports`.
 - **Recomeçar do zero:** `make reset && make up`.

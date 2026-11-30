@@ -27,7 +27,7 @@ O que fazer e em que ordem: leia PLANO_IMPLEMENTACAO.md (tarefas por frente, mar
 | Pasta | Conteúdo | Frente |
 |---|---|---|
 | `src/common/` | `config.py` (env vars) e `schema.py` (lista `FEATURES`), usados por todos | todos |
-| `src/train.py` | CLI: `ingest`, `prepare`, `baseline`, `compare`, `tune` | Dados e ML |
+| `src/train.py` | CLI: `ingest`, `prepare`, `baseline`, `compare`, `tune`, `final`, `stream_test`, `monitor`, `learning_curve` | Dados e ML |
 | `notebooks/` | EDA e experimentos | Dados e ML |
 | `embedded/` | Simulador do sistema embarcado (publica no MQTT) | Infra |
 | `subscriber/` | Consome MQTT, chama a API, grava no Postgres | Infra |
@@ -74,6 +74,9 @@ make reset    # derruba e apaga volumes (recomeça do zero)
 make train    # dispara a DAG fraudazero_pipeline
 make check    # valida o docker-compose.yml
 make test     # smoke test (precisa dos serviços de pé)
+make test-unit       # testes unitários dentro do contêiner
+make learning-curve  # A9: curva de aprendizado em reports/figs/ e no MLflow
+make notebooks       # notebooks executados em reports/notebooks/*.html
 ```
 
 Endereços locais: Airflow `:8080` (admin/admin) · MLflow `:5001` · API `:8000/docs` · Dashboard `:8501` · Postgres `:5433` · MQTT `:1883`.
