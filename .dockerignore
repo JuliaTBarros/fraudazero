@@ -1,0 +1,20 @@
+# Contexto de build da imagem da raiz (Dockerfile): só o código entra na imagem.
+# Sem isto, o `docker compose up --build` envia ao daemon o dataset (~150 MB), o mlruns/ e o .git a cada build.
+.git
+.venv
+**/__pycache__
+**/.ipynb_checkpoints
+.pytest_cache
+.ruff_cache
+data
+mlruns
+notebooks
+reports
+docs
+tests
+scripts
+dags
+docker
+.env
+.claude
+.playwright-mcp
