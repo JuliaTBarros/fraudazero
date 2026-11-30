@@ -18,7 +18,9 @@ CREATE TABLE IF NOT EXISTS transactions (
     score DOUBLE PRECISION,
     is_fraud BOOLEAN,
     latency_ms DOUBLE PRECISION
-)
+);
+-- o dashboard e o monitor leem sempre as transações mais recentes
+CREATE INDEX IF NOT EXISTS idx_transactions_received_at ON transactions (received_at DESC)
 """
 
 INSERT = text(
