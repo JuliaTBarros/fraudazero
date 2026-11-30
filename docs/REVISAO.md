@@ -63,6 +63,28 @@ Legenda: ✅ atende · 🟡 atende com ressalva · ❌ falta
 
 **De propósito, não mudou:** a ordenação do `prepare` (trocar o algoritmo de ordenação poderia mudar a ordem de transações com o mesmo `Time` e deixar de reproduzir os números do relatório), os contratos (MQTT, `/predict`, tabela) e as versões fixadas do stack.
 
+## 2c. Auditoria final dos critérios técnicos
+
+**Análise de Dados (15%)**
+- `01_eda.ipynb`: 7 visualizações (mínimo exigido: 5), cada uma seguida de uma célula "Fig. N — Interpretação". Estatísticas descritivas, ausentes (0) e duplicados (840) checados no notebook.
+- Tabela de tratamento com justificativa para ausentes, duplicados, escala de `Amount`, outliers, `Time`, `V1`–`V28` e desbalanceamento. **Acrescentada a linha "Encoding de categóricas"**, que faltava: não se aplica (tudo numérico), e a única codificação é a cíclica da hora.
+
+**Modelagem e Validação (30%)**
+- `02_experimentos.ipynb`: holdout temporal, k-fold estratificado com estabilidade (desvio, CV por fold), Leave-One-Out justificado com medição de custo (16–23 h projetadas), protocolo de três conjuntos.
+- `03_comparacao.ipynb`: baseline + **KNN, Árvore, Random Forest, AdaBoost e MLP** (os 5 da lista), com PR-AUC por fold, estratificado × temporal × holdout, ICs pareados, matrizes de confusão, curvas PR, treino × validação e custo. **Acrescentadas as curvas ROC** (seção 6, `cmp_08_curvas_roc.png`), com leitura de por que a ROC só serve de referência.
+- **Novo `04_otimizacao_campeao.ipynb`** (gerado por `scripts/build_nb04.py`): estratégia e espaço de busca da otimização, TPE × Random Search, importância dos hiperparâmetros, campeão, limiar, teste final no stream e curva de aprendizado. Roda sem dataset e sem MLflow; o HTML executado já está em `reports/notebooks/`.
+- **Modelos fora da lista da disciplina: nenhum.** A regressão logística é o baseline, que a especificação cita como exemplo. SMOTE e undersampling são técnicas de balanceamento, não modelos. Se o grupo quiser incluir outro modelo (ex.: XGBoost), **validar com o professor antes**, como pede a especificação.
+
+**MLOps (25%)**
+- Toda run do protocolo padrão (`evaluate_and_log`) agora registra também **curva ROC** e **importância das variáveis** (`feature_importance.png/.csv`; árvores, RF, AdaBoost e logística). As runs `*-tuned` recebem as figuras da otimização (`tuning/`).
+- `make mlflow-artifacts` (`python -m src.train backfill_artifacts`) completa as runs **já existentes** com esses artefatos, sem retreinar: a curva ROC sai do `holdout_scores.csv` e a importância, do modelo salvo.
+- Experimentos separados: `baseline`, `comparacao`, `otimizacao`, `campeao`, `diagnostico` (curva de aprendizado) e `monitoramento` (métricas ao vivo).
+- **`make verify`** (`scripts/verify_e2e.py`, só biblioteca padrão): checklist PASS/FAIL de API /health, inferência real com uma fraude e uma legítima do stream, transações chegando no Postgres via MQTT, `fraudazero@champion` no MLflow, Airflow e dashboard.
+
+**Dashboard e apresentação**
+- Redesign completo (`app/dashboard.py`, `app/style.css`, `.streamlit/config.toml`): cabeçalho com status dos serviços, frase-resumo com o balanço financeiro (fraudes bloqueadas, fraudes que passaram e clientes legítimos barrados, em valor), abas "Operação ao vivo", "Modelo e limiar" e "Infraestrutura", simulador de limiar com quadro de decisões e estados de aquecimento. A paleta dos gráficos foi validada para daltonismo.
+- `docs/DEMO.md`: ordem das abas, comandos, decisões para defender, limitações e plano B.
+
 ## 3. O que ainda falta, por prioridade
 
 | # | Pendência | Por que importa | Como fazer |
@@ -70,11 +92,12 @@ Legenda: ✅ atende · 🟡 atende com ressalva · ❌ falta
 | 1 | **Relatório no template SBC** (C0 + C4) | 20% da nota; fora do template = 0 | Copiar o template do professor para `reports/` e escrever com a skill `relatorio-sbc`, tirando os números de `reports/resultados.md` |
 | 2 | **`make reset && make up` do zero** e DAG completa (incluindo `final`); `make test` e `make test-unit` | Valida esta branch e a reprodutibilidade (Docker) | Seção 4 abaixo |
 | 3 | **Rodar a curva de aprendizado (A9)** | Diagnóstico de over/underfitting pedido na especificação | `make learning-curve`; commitar `reports/figs/a9_curva_aprendizado.{png,csv}` e preencher a seção 8 de `reports/resultados.md` |
-| 4 | **Gerar os notebooks em HTML** | O professor vê a EDA e os experimentos sem rodar nada | `make notebooks` e commitar `reports/notebooks/*.html`. O 03 só na máquina com o histórico do MLflow |
+| 4 | **Gerar os notebooks em HTML** | O professor vê a EDA e os experimentos sem rodar nada | `make notebooks` e commitar `reports/notebooks/*.html` (o 04 já está lá). O 03 só na máquina com o histórico do MLflow |
 | 5 | **Usuários do GitHub** de Jeronimo, Matheus e Vinícius | Exigido na seção 6 da especificação | Trocar os `_TODO: @usuário_` da tabela do README |
 | 6 | **Google Sites** | Link exigido no README | Criar seguindo `docs/GOOGLE_SITES.md` e colar o link no README |
 | 7 | Ensaiar a demo e gravar vídeo de backup (C6/C7) | Apresentação final | O vídeo também vai para o site |
-| 8 | Testar o clone limpo em outra máquina (B11) | "Execução completa por meio de um único comando" | |
+| 8 | Testar o clone limpo em outra máquina (B11) | "Execução completa por meio de um único comando" | `make up` + `make verify` |
+| 9 | **Completar os artefatos das runs antigas no MLflow** | Curva ROC e importância das variáveis em todas as runs | `make mlflow-artifacts` (uma vez, na máquina com o histórico) |
 
 **Limitações para citar no relatório:** o rótulo do stream só existe por ser uma base histórica (num sistema real chegaria com atraso, por chargeback); a DAG não retreina com dados novos de propósito (o stream é o teste final); a base é anonimizada por PCA, o que limita a interpretação das features; os serviços não têm autenticação (portas só em 127.0.0.1); o Airflow com `LocalExecutor` num contêiner só serve para a demo.
 
