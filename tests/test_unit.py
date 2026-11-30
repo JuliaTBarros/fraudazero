@@ -73,3 +73,68 @@ def test_simulator_tx_id_is_unique_per_execution():
     assert a["tx_id"] != b["tx_id"]
     assert set(a) == {"tx_id", "ts", "features", "label"}
     assert list(a["features"]) == FEATURES
+
+
+class _FakeConn:
+    def __init__(self, calls):
+        self.calls = calls
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, stmt, params=None):
+        self.calls.append(params)
+
+
+class _FakeEngine:
+    def __init__(self):
+        self.calls = []
+
+    def begin(self):
+        return _FakeConn(self.calls)
+
+
+def _msg(payload):
+    import types
+
+    return types.SimpleNamespace(payload=payload)
+
+
+def test_subscriber_persists_scored_message(monkeypatch):
+    sub = pytest.importorskip("subscriber.main")
+    monkeypatch.setattr(sub, "score", lambda features: (0.9, True, 12.0))
+    engine = _FakeEngine()
+    payload = b'{"tx_id": "tx-1-0-0", "ts": 0, "features": {"Time": 0.0}, "label": 1}'
+    sub.on_message(None, engine, _msg(payload))
+    (row,) = engine.calls
+    assert row["tx_id"] == "tx-1-0-0" and row["score"] == 0.9 and row["label"] == 1
+
+
+def test_subscriber_drops_invalid_message_without_crashing():
+    sub = pytest.importorskip("subscriber.main")
+    engine = _FakeEngine()
+    sub.on_message(None, engine, _msg(b"isto nao e json"))
+    sub.on_message(None, engine, _msg(b'{"sem": "features"}'))
+    assert engine.calls == []
+
+
+def test_atomic_csv_leaves_no_temp_file(tmp_path):
+    train = pytest.importorskip("src.train")
+    path = tmp_path / "stream" / "stream.csv"
+    train._atomic_csv(pd.DataFrame({"a": [1, 2]}), path)
+    assert pd.read_csv(path)["a"].tolist() == [1, 2]
+    assert not path.with_suffix(".csv.tmp").exists()
+
+
+def test_api_threshold_priority(monkeypatch):
+    api = pytest.importorskip("api.main")
+    monkeypatch.setattr(api.config, "FRAUD_THRESHOLD", None)
+    assert api.resolve_threshold("0.468518") == pytest.approx(
+        0.468518
+    )  # tag do campeão
+    assert api.resolve_threshold(None) == 0.5  # sem tag
+    monkeypatch.setattr(api.config, "FRAUD_THRESHOLD", 0.3)
+    assert api.resolve_threshold("0.468518") == 0.3  # variável de ambiente sobrescreve
