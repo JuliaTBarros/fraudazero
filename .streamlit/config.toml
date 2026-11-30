@@ -1,38 +1,49 @@
-# Tema global do dashboard. É a fonte principal do visual: todo componente nativo do
-# Streamlit (texto, métricas, gráficos, tabelas, widgets) segue estas cores.
-# As mesmas cores existem como tokens CSS em app/style.css (convertidas de oklch para hex):
-# se mudar uma, mude a outra.
+# Tema global do dashboard: a fonte única das cores. Todo componente nativo do Streamlit segue
+# estas cores, e o app/dashboard.py lê este arquivo para pintar os gráficos (Plotly) com os mesmos
+# valores. As mesmas cores existem como tokens CSS em app/style.css: se mudar uma, mude a outra.
+#
+# Identidade: "extrato de mesa de operações". Base neutra fria (névoa e tinta azul-marinho),
+# azul de extrato para o que é legítimo/interativo e um carmim sóbrio reservado para fraude.
+# Paleta dos gráficos validada (skill dataviz, validate_palette.js): luminosidade, croma,
+# separação para daltonismo (ΔE 19,7 claro / 17,4 escuro) e contraste com a superfície.
 
 [theme]
-font = "'DM Sans':https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300..700;1,9..40,300..700&display=swap, sans-serif"
-codeFont = "'IBM Plex Mono':https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap, monospace"
-baseRadius = "0.5rem"
+font = "'IBM Plex Sans':https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap, sans-serif"
+headingFont = "'IBM Plex Sans Condensed':https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@500;600;700&display=swap, sans-serif"
+codeFont = "'IBM Plex Mono':https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap, monospace"
+baseRadius = "0.375rem"
 showWidgetBorder = true
 
 [theme.light]
-primaryColor = "#22c55e"               # --primary
-backgroundColor = "#f0f8ff"            # --background
-secondaryBackgroundColor = "#e0f2fe"   # --secondary
-textColor = "#374151"                  # --foreground
-linkColor = "#22c55e"                  # --primary
-borderColor = "#e5e7eb"                # --border
-codeBackgroundColor = "#f3f4f6"        # --muted
-dataframeBorderColor = "#e5e7eb"       # --border
-dataframeHeaderBackgroundColor = "#f3f4f6"  # --muted
-redColor = "#ef4444"                   # --destructive
-greenColor = "#22c55e"                 # --primary
-chartCategoricalColors = ["#22c55e", "#10b981", "#059669", "#047857", "#065f46"]  # --chart-1..5
+primaryColor = "#2f6f9f"               # --accent (azul de extrato)
+backgroundColor = "#f3f5f6"            # --surface-0 (névoa)
+secondaryBackgroundColor = "#e7ecef"   # --surface-2
+textColor = "#15232d"                  # --ink-1
+linkColor = "#2f6f9f"                  # --accent
+borderColor = "#d6dde2"                # --rule
+codeBackgroundColor = "#e7ecef"        # --surface-2
+dataframeBorderColor = "#d6dde2"       # --rule
+dataframeHeaderBackgroundColor = "#e7ecef"  # --surface-2
+redColor = "#b42318"                   # --fraud
+greenColor = "#1e7b4f"                 # --safe
+orangeColor = "#a15c07"                # --warn
+blueColor = "#2f6f9f"                  # --accent
+grayColor = "#6b7a85"                  # --ink-3
+chartCategoricalColors = ["#2f6f9f", "#b42318"]  # legítima/volume, fraude (nesta ordem, sempre)
 
 [theme.dark]
-primaryColor = "#34d399"
-backgroundColor = "#0f172a"
-secondaryBackgroundColor = "#2d3748"
-textColor = "#d1d5db"
-linkColor = "#34d399"
-borderColor = "#4b5563"
-codeBackgroundColor = "#19212e"
-dataframeBorderColor = "#4b5563"
-dataframeHeaderBackgroundColor = "#19212e"
-redColor = "#ef4444"
-greenColor = "#34d399"
-chartCategoricalColors = ["#34d399", "#2dd4bf", "#22c55e", "#10b981", "#059669"]
+primaryColor = "#5b9bd0"
+backgroundColor = "#0e171d"
+secondaryBackgroundColor = "#1c2a34"
+textColor = "#e4eaee"
+linkColor = "#5b9bd0"
+borderColor = "#2b3a45"
+codeBackgroundColor = "#1c2a34"
+dataframeBorderColor = "#2b3a45"
+dataframeHeaderBackgroundColor = "#1c2a34"
+redColor = "#ef6b57"
+greenColor = "#3fb27f"
+orangeColor = "#e0a040"
+blueColor = "#5b9bd0"
+grayColor = "#8b99a3"
+chartCategoricalColors = ["#5b9bd0", "#ef6b57"]

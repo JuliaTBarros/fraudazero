@@ -4,85 +4,230 @@
  * Regras para todos os componentes:
  * 1. Cores, fontes e bordas dos componentes nativos vêm do tema (.streamlit/config.toml).
  *    Não injete CSS para o que o tema já resolve.
- * 2. HTML próprio (st.html/st.markdown) usa só os tokens abaixo: var(--primary), var(--card)...
- *    Nada de cor fixa no código Python.
- * 3. Para estilizar um elemento, dê a ele um `key` e use a classe .st-key-<key>.
+ * 2. HTML próprio (st.html) usa só as classes .fz-* abaixo e os tokens: nada de cor fixa no Python.
+ * 3. Para estilizar um elemento nativo, dê a ele um `key` e use a classe .st-key-<key>.
  *    Evite seletores internos (data-testid, classes geradas), que mudam entre versões.
  *
- * Adaptado do tema Tailwind/shadcn do grupo: sem @import "tailwindcss", @theme e @apply,
- * que exigem build do Tailwind (o Streamlit não tem).
+ * Identidade "extrato de mesa de operações": névoa fria + tinta azul-marinho, azul de extrato
+ * para o que é legítimo/interativo, carmim reservado para fraude, verde só para "protegido/saudável".
+ * A peça de destaque é o boletim (frase-resumo da janela); o resto fica quieto.
  */
 
 :root {
-  --background: oklch(0.9751 0.0127 244.2507);
-  --foreground: oklch(0.3729 0.0306 259.7328);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.3729 0.0306 259.7328);
-  --primary: oklch(0.7227 0.192 149.5793);
-  --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.9514 0.025 236.8242);
-  --secondary-foreground: oklch(0.4461 0.0263 256.8018);
-  --muted: oklch(0.967 0.0029 264.5419);
-  --muted-foreground: oklch(0.551 0.0234 264.3637);
-  --accent: oklch(0.9505 0.0507 163.0508);
-  --accent-foreground: oklch(0.3729 0.0306 259.7328);
-  --destructive: oklch(0.6368 0.2078 25.3313);
-  --destructive-foreground: oklch(1 0 0);
-  --border: oklch(0.9276 0.0058 264.5313);
-  --ring: oklch(0.7227 0.192 149.5793);
-  --chart-1: oklch(0.7227 0.192 149.5793);
-  --chart-2: oklch(0.6959 0.1491 162.4796);
-  --chart-3: oklch(0.596 0.1274 163.2254);
-  --chart-4: oklch(0.5081 0.1049 165.6121);
-  --chart-5: oklch(0.4318 0.0865 166.9128);
+  --surface-0: #f3f5f6;
+  --surface-1: #ffffff;
+  --surface-2: #e7ecef;
+  --ink-1: #15232d;
+  --ink-2: #4b5a65;
+  --ink-3: #6b7a85;
+  --rule: #d6dde2;
+  --accent: #2f6f9f;
+  --fraud: #b42318;
+  --fraud-wash: #fbeceb;
+  --safe: #1e7b4f;
+  --safe-wash: #e8f4ee;
+  --warn: #a15c07;
+  --warn-wash: #fbf1e2;
 
-  --font-sans: "DM Sans", sans-serif;
-  --font-serif: Lora, serif;
-  --font-mono: "IBM Plex Mono", monospace;
-  --radius: 0.5rem;
-  --shadow-sm: 0px 4px 8px -1px hsl(0 0% 0% / 0.1), 0px 1px 2px -2px hsl(0 0% 0% / 0.1);
-  --shadow-md: 0px 4px 8px -1px hsl(0 0% 0% / 0.1), 0px 2px 4px -2px hsl(0 0% 0% / 0.1);
-  --spacing: 0.25rem;
+  --font-text: "IBM Plex Sans", sans-serif;
+  --font-display: "IBM Plex Sans Condensed", "IBM Plex Sans", sans-serif;
+  --radius-s: 0.375rem;
+  --radius-pill: 999px;
 }
 
-/* Tema escuro: segue a preferência do sistema, que é o padrão do Streamlit ("System").
-   Se alguém forçar Light/Dark no menu ⋮ contra o sistema, os componentes nativos trocam,
-   mas estes tokens não: por isso use tokens só em HTML próprio, nunca para recolorir o nativo. */
+/* Tema escuro: segue a preferência do sistema (padrão do Streamlit, "System"). */
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: oklch(0.2077 0.0398 265.7549);
-    --foreground: oklch(0.8717 0.0093 258.3382);
-    --card: oklch(0.2795 0.0368 260.031);
-    --card-foreground: oklch(0.8717 0.0093 258.3382);
-    --primary: oklch(0.7729 0.1535 163.2231);
-    --primary-foreground: oklch(0.2077 0.0398 265.7549);
-    --secondary: oklch(0.3351 0.0331 260.912);
-    --secondary-foreground: oklch(0.7118 0.0129 286.0665);
-    --muted: oklch(0.2463 0.0275 259.9628);
-    --muted-foreground: oklch(0.551 0.0234 264.3637);
-    --accent: oklch(0.3729 0.0306 259.7328);
-    --accent-foreground: oklch(0.7118 0.0129 286.0665);
-    --destructive: oklch(0.6368 0.2078 25.3313);
-    --destructive-foreground: oklch(0.2077 0.0398 265.7549);
-    --border: oklch(0.4461 0.0263 256.8018);
-    --ring: oklch(0.7729 0.1535 163.2231);
-    --chart-1: oklch(0.7729 0.1535 163.2231);
-    --chart-2: oklch(0.7845 0.1325 181.912);
-    --chart-3: oklch(0.7227 0.192 149.5793);
-    --chart-4: oklch(0.6959 0.1491 162.4796);
-    --chart-5: oklch(0.596 0.1274 163.2254);
+    --surface-0: #0e171d;
+    --surface-1: #15212a;
+    --surface-2: #1c2a34;
+    --ink-1: #e4eaee;
+    --ink-2: #a5b3bc;
+    --ink-3: #8b99a3;
+    --rule: #2b3a45;
+    --accent: #5b9bd0;
+    --fraud: #ef6b57;
+    --fraud-wash: #3a1f1d;
+    --safe: #3fb27f;
+    --safe-wash: #16302a;
+    --warn: #e0a040;
+    --warn-wash: #3a2c15;
   }
 }
 
-/* Cards: qualquer st.container(border=True, key="card-...") ganha a sombra do tema.
-   Borda, raio e cores do card já vêm do config.toml. */
-[class*="st-key-card-"] {
-  box-shadow: var(--shadow-sm);
+/* ---------- Cabeçalho: marca à esquerda, status dos serviços à direita ---------- */
+.fz-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--rule);
+}
+.fz-brand {
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink-1);
+  line-height: 1;
+}
+.fz-brand small {
+  font-family: var(--font-text);
+  font-size: 0.95rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--ink-2);
+  margin-left: 0.6rem;
+}
+.fz-pills { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.fz-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.7rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-pill);
+  background: var(--surface-1);
+  font-size: 0.82rem;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.fz-pill b { color: var(--ink-1); font-weight: 600; }
+.fz-pill::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.fz-pill.is-ok::before { background: var(--safe); }
+.fz-pill.is-warn::before { background: var(--warn); border-radius: 1px; transform: rotate(45deg); }
+.fz-pill.is-down { border-color: var(--fraud); color: var(--fraud); }
+.fz-pill.is-down::before { background: var(--fraud); border-radius: 1px; }
+
+/* ---------- Boletim: a frase-resumo da janela (a peça de destaque) ---------- */
+.fz-bulletin {
+  max-width: 62rem;
+  margin: 1.25rem 0 0.25rem;
+  font-family: var(--font-display);
+  font-size: clamp(1.35rem, 2.4vw, 1.9rem);
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--ink-2);
+}
+.fz-bulletin strong { color: var(--ink-1); font-weight: 700; }
+.fz-bulletin .is-safe { color: var(--safe); font-weight: 700; }
+.fz-bulletin .is-fraud { color: var(--fraud); font-weight: 700; }
+.fz-note { font-size: 0.85rem; color: var(--ink-3); margin: 0.25rem 0 0; }
+
+/* ---------- Balanço: uma faixa dividida (não quatro cartões iguais) ---------- */
+.fz-ledger {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-s);
+  background: var(--surface-1);
+  margin: 0.5rem 0 1rem;
+}
+.fz-ledger > div { padding: 0.9rem 1.1rem; border-left: 1px solid var(--rule); }
+.fz-ledger > div:first-child { border-left: 0; }
+.fz-ledger .label { font-size: 0.85rem; color: var(--ink-2); }
+.fz-ledger .value {
+  font-family: var(--font-display);
+  font-size: 1.65rem;
+  font-weight: 600;
+  color: var(--ink-1);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  margin: 0.15rem 0;
+}
+.fz-ledger .sub { font-size: 0.8rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.fz-ledger .is-safe .value { color: var(--safe); }
+.fz-ledger .is-fraud .value { color: var(--fraud); }
+@media (max-width: 900px) {
+  .fz-ledger { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fz-ledger > div:nth-child(3) { border-left: 0; }
+  .fz-ledger > div:nth-child(n + 3) { border-top: 1px solid var(--rule); }
 }
 
-/* Títulos com o mesmo peso e espaçamento em todo o dashboard. */
-h1, h2, h3 {
-  font-family: var(--font-sans);
-  font-weight: 700;
-  letter-spacing: -0.01em;
+/* ---------- Títulos de bloco: texto simples + régua, sem rótulos em caixa alta ---------- */
+.fz-section {
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: var(--ink-1);
+  margin: 0.75rem 0 0.1rem;
+}
+.fz-section + .fz-caption { margin-top: 0; }
+.fz-caption { font-size: 0.85rem; color: var(--ink-2); margin: 0 0 0.5rem; max-width: 46rem; }
+
+/* ---------- Matriz de confusão como quadro de decisões ---------- */
+.fz-matrix {
+  display: grid;
+  grid-template-columns: auto 1fr 1fr;
+  gap: 2px;
+  background: var(--rule);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-s);
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.fz-matrix > div { background: var(--surface-1); padding: 0.7rem 0.9rem; }
+.fz-matrix .head { background: var(--surface-2); font-size: 0.8rem; color: var(--ink-2); }
+.fz-matrix .n {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--ink-1);
+  display: block;
+}
+.fz-matrix .what { font-size: 0.8rem; color: var(--ink-2); }
+.fz-matrix .is-safe { background: var(--safe-wash); }
+.fz-matrix .is-safe .n { color: var(--safe); }
+.fz-matrix .is-fraud { background: var(--fraud-wash); }
+.fz-matrix .is-fraud .n { color: var(--fraud); }
+.fz-matrix .is-warn { background: var(--warn-wash); }
+.fz-matrix .is-warn .n { color: var(--warn); }
+
+/* ---------- Lista de definições (métricas do modelo, saúde) ---------- */
+.fz-facts { display: grid; grid-template-columns: 1fr auto; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.fz-facts dt, .fz-facts dd {
+  margin: 0;
+  padding: 0.5rem 0;
+  padding-inline-start: 0;
+  border-bottom: 1px solid var(--rule);
+  font-size: 0.9rem;
+}
+.fz-facts dt { color: var(--ink-2); }
+.fz-facts dd { color: var(--ink-1); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---------- Estados vazios e de aquecimento ---------- */
+.fz-empty {
+  border: 1px dashed var(--rule);
+  border-radius: var(--radius-s);
+  padding: 1.25rem 1.5rem;
+  background: var(--surface-1);
+  color: var(--ink-2);
+  max-width: 46rem;
+}
+.fz-empty h4 {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--ink-1);
+  margin: 0 0 0.4rem;
+  padding: 0;
+}
+.fz-empty ol { margin: 0.5rem 0 0; padding-left: 1.2rem; }
+.fz-empty li { margin: 0.2rem 0; }
+.fz-empty li.done { color: var(--safe); }
+
+/* Cards nativos (st.container(border=True, key="card-...")): só um respiro maior, sem sombra. */
+[class*="st-key-card-"] { background: var(--surface-1); }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
 }

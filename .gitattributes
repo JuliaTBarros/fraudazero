@@ -1,0 +1,2 @@
+# Makefile sempre com LF: o make (WSL/Linux/macOS) quebra com CRLF nas linhas continuadas com \.
+Makefile text eol=lf
