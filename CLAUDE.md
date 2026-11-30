@@ -31,7 +31,7 @@ O que fazer e em que ordem: leia PLANO_IMPLEMENTACAO.md (tarefas por frente, mar
 | `notebooks/` | EDA e experimentos | Dados e ML |
 | `embedded/` | Simulador do sistema embarcado (publica no MQTT) | Infra |
 | `subscriber/` | Consome MQTT, chama a API, grava no Postgres | Infra |
-| `dags/` | DAG `fraudazero_pipeline` | Infra |
+| `dags/` | DAGs `fraudazero_pipeline` (diária) e `fraudazero_monitor` (horária) | Infra |
 | `docker/`, `docker-compose.yml`, `Dockerfile`, `Makefile` | Execução | Infra |
 | `api/` | FastAPI de inferência | API/Dashboard |
 | `app/` | Dashboard Streamlit | API/Dashboard |

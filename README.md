@@ -70,11 +70,12 @@ flowchart LR
    No Windows sem `make` (PowerShell ou CMD), use direto `docker compose up --build -d`. Os demais alvos do `Makefile` são só atalhos para comandos `docker compose`.
 4. A DAG `fraudazero_pipeline` roda sozinha na primeira inicialização:
 
-   `ingest` → `prepare` → `baseline` → `final` → `reload_api` (e `monitor`, independente)
+   `ingest` → `prepare` → `baseline` → `final` → `reload_api`
 
    - Em ~3 minutos o baseline (regressão logística) já está registrado e servido pela API, e o simulador começa a publicar.
-   - Em ~15 minutos a tarefa `final` termina de treinar o modelo campeão (Random Forest otimizada, parâmetros em `src/best_params.json`), move o alias `champion` e a API passa a usá-lo com o limiar escolhido na validação (0,468518, gravado como tag da versão do modelo).
-   - Nas execuções seguintes, `final` só retreina se `src/best_params.json` mudar; `monitor` registra no MLflow (experimento `monitoramento`) as métricas ao vivo das transações pontuadas.
+   - Em ~15 minutos a tarefa `final` termina de treinar o modelo campeão (Random Forest otimizada, parâmetros em `src/best_params.json`), move o alias `champion` e a API passa a usá-lo com o limiar escolhido na validação (0,468518, gravado como tag da versão do modelo). A API também confere sozinha, a cada minuto, se o `champion` mudou.
+   - A DAG é diária e idempotente: nas execuções seguintes, cada etapa pula o que já está feito (para refazer tudo, `FORCE_RETRAIN=1` no `.env` e `make up`).
+   - A DAG `fraudazero_monitor` roda de hora em hora e registra no MLflow (experimento `monitoramento`) as métricas ao vivo das transações pontuadas.
 
    Para disparar de novo: `make train`.
 
@@ -165,6 +166,8 @@ No Windows, use o Docker Desktop com o backend WSL2 e dê a ele pelo menos 6 GB 
 - **Porta em uso:** altere o mapeamento de portas no `docker-compose.yml` (ex.: Postgres local ocupando a 5432 é a razão de usarmos 5433). A 8080 do Airflow costuma estar ocupada por outros projetos: troque para `"127.0.0.1:8081:8080"` num `compose.override.yml` local (não versionado).
 - **Dashboard vazio:** confira se o dataset está em `data/raw/creditcard.csv` e se a DAG rodou com sucesso no Airflow; o simulador só publica depois que `data/stream/stream.csv` existe.
 - **API responde 503:** o modelo ainda não foi registrado; aguarde a DAG ou rode `make train`.
+- **Demo com mais fraudes na tela:** com o padrão (`SIM_INTERVAL_S=0.5`, 2 transações/s) aparece em média uma fraude a cada ~6 min, porque o fluxo tem 0,13% de fraudes. Para a apresentação, use `SIM_INTERVAL_S=0.05` no `.env` (~20 transações/s, uma fraude a cada ~40 s) e `make up`.
+- **Transações sem score:** se a API ficou fora do ar, o subscriber grava a transação sem score e a repontua sozinho a cada 30 s quando a API volta.
 - **Limiar da API:** por padrão vem da tag `threshold` do modelo campeão. Para testar outro ponto de operação, defina `FRAUD_THRESHOLD` no `.env` e rode `make up` de novo.
 - **Linux, erro de permissão em `data/` ou `reports/`:** `sudo chown -R 50000:0 data mlruns reports`.
 - **Recomeçar do zero:** `make reset && make up`.
