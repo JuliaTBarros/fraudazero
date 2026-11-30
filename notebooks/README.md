@@ -6,4 +6,4 @@
 
 Antes do primeiro commit: `nbstripout --install` (remove as saídas dos notebooks e evita conflitos de merge).
 
-**Entrega:** como o `nbstripout` remove as saídas, quem abrir os notebooks no GitHub não vê gráficos nem tabelas. Para a entrega, exporte cada notebook executado para HTML (`jupyter nbconvert --to html --execute notebooks/01_eda.ipynb --output-dir reports/notebooks`) e versione os HTML (o filtro do `nbstripout` só age em `.ipynb`). Precisa do dataset em `data/` e do MLflow de pé para o 03.
+**Entrega:** como o `nbstripout` remove as saídas, quem abrir os notebooks no GitHub não vê gráficos nem tabelas. Por isso as versões executadas ficam em HTML em `reports/notebooks/` (o filtro do `nbstripout` só age em `.ipynb`). Para gerar ou atualizar, com os serviços de pé e o dataset em `data/raw/`: `make notebooks` (comando equivalente sem `make` no README). O 03 lê as runs de `comparacao` do MLflow: gere-o na máquina que tem esse histórico.
