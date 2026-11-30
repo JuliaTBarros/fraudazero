@@ -13,12 +13,12 @@ Legenda: ✅ atende · 🟡 atende com ressalva · ❌ falta
 | Análise de Dados (15%) | Leitura do bootstrap dataset, EDA em notebook, estatísticas descritivas | ✅ | `notebooks/01_eda.ipynb`, `prepare` (80% por `Time`) |
 | | Tratamento justificado (limpeza, normalização, encoding, ausentes) | ✅ | `src/features.py` (dentro do Pipeline), dedupe em `validation.load_train`, justificativas no notebook 01 |
 | | Mínimo de 5 visualizações interpretadas | ✅ | 7 figuras `reports/figs/eda_*` |
-| | Notebook visível para o professor | 🟡 | `nbstripout` remove as saídas: no GitHub o notebook aparece **sem gráficos**. Exportar para HTML (ver `notebooks/README.md`) |
+| | Notebook visível para o professor | 🟡 | `make notebooks` gera os HTML executados em `reports/notebooks/`; falta rodar e commitar os HTML |
 | Modelagem e Validação (30%) | Holdout, k-fold estratificado, LOO justificado, estabilidade, over/underfitting | ✅ | `src/validation.py`; LOO discutido no notebook 02 |
 | | Otimização (Grid/Random/Optuna) documentada | ✅ | `tune`: Optuna TPE × Random Search, `reports/figs/opt_*`, `src/best_params.json` |
 | | Baseline + ≥ 3 modelos (KNN, Árvore, RF, AdaBoost, MLP) com visualizações e análise crítica | ✅ | `compare` (9 variantes), notebook 03, `reports/figs/cmp_*` |
-| | Curva de aprendizado (A9) | ❌ | Pendente na frente A (`docs/CONTEXTO.md`, passagem de bastão) |
-| | `reports/resultados.md` com números e runs de origem (A10) | ❌ | Pendente; é o insumo do relatório |
+| | Curva de aprendizado (A9) | 🟡 | Comando `learning_curve` (`make learning-curve`) pronto e testado com dados sintéticos; falta rodar com o dataset e escrever a leitura em `reports/resultados.md` |
+| | `reports/resultados.md` com números e runs de origem (A10) | ✅ | Números das execuções registradas em `docs/CONTEXTO.md`, com experimento/run de cada um; só a tabela da A9 e as métricas ao vivo estão como `TODO(número)` |
 | MLOps (25%) | MLflow: parâmetros, métricas, artefatos, experimentos separados, modelo salvo | ✅ | experimentos `baseline`, `comparacao`, `otimizacao`, `campeao` e, agora, `monitoramento` |
 | | Sistema embarcado simulado + MQTT + persistência | ✅ | `embedded/`, Mosquitto, `subscriber/` → Postgres |
 | | Airflow: ingestão, preparação, disponibilização para treino | ✅ (corrigido) | A DAG agora inclui `final` e `monitor` (antes só treinava o baseline) |
@@ -26,7 +26,7 @@ Legenda: ✅ atende · 🟡 atende com ressalva · ❌ falta
 | | Dashboard: dados da aquisição, indicadores, métricas, previsões, monitoramento | ✅ (melhorado) | Ver seção 2 |
 | | Docker Compose com tudo em um comando | 🟡 | `make up`/`docker compose up --build -d`. Falta a prova de "clone limpo em outra máquina" (B11) |
 | Comunicação (20%) | Relatório **no template SBC** | ❌ **crítico** | `reports/` só tem as figuras. O template não está no repositório (C0). Sem ele, nota 0 em Comunicação |
-| | README: nomes + usuários do GitHub, nome da solução, instruções, descrição, link do Google Sites | 🟡 | Faltam 3 usuários do GitHub (`@usuario`) e o link do Google Sites |
+| | README: nomes + usuários do GitHub, nome da solução, instruções, descrição, link do Google Sites | 🟡 | Jeronimo incluído; @IrvinAmilcar e @JuliaTBarros preenchidos. Faltam os usuários de Jeronimo, Matheus e Vinícius e o link do site (roteiro em `docs/GOOGLE_SITES.md`) |
 | Apresentação | Demo integrada + decisões + limitações | 🟡 | Ensaiar com o `make up` do zero e gravar vídeo de backup (C7) |
 
 ## 2. O que mudou nesta branch (um commit por tema)
@@ -42,15 +42,16 @@ Legenda: ✅ atende · 🟡 atende com ressalva · ❌ falta
 
 ## 3. O que ainda falta, por prioridade
 
-| # | Pendência | Por que importa | Quem |
+| # | Pendência | Por que importa | Como fazer |
 |---|---|---|---|
-| 1 | **Relatório no template SBC** (C0 + C4): copiar o template do professor para `reports/`, compilar e escrever com a skill `relatorio-sbc` | 20% da nota; fora do template = 0 | C |
-| 2 | **`make reset && make up` do zero** e DAG completa (incluindo `final`); rodar `make test` e `make test-unit` | Valida esta branch e o critério de reprodutibilidade (Docker) | B |
-| 3 | `reports/resultados.md` (A10) e curva de aprendizado (A9) | Números do relatório com o run de origem; diagnóstico de overfitting | A |
-| 4 | README: usuários do GitHub dos 3 integrantes e link do Google Sites | Exigido explicitamente na seção 6 da especificação | todos |
-| 5 | Exportar os notebooks executados para HTML em `reports/notebooks/` | O professor vê a EDA sem precisar rodar nada | A |
-| 6 | Ensaiar a demo e gravar vídeo de backup (C6/C7) | Apresentação final | todos |
-| 7 | Testar o clone limpo em outra máquina (B11) | "Execução completa por meio de um único comando" | B |
+| 1 | **Relatório no template SBC** (C0 + C4) | 20% da nota; fora do template = 0 | Copiar o template do professor para `reports/` e escrever com a skill `relatorio-sbc`, tirando os números de `reports/resultados.md` |
+| 2 | **`make reset && make up` do zero** e DAG completa (incluindo `final`); `make test` e `make test-unit` | Valida esta branch e a reprodutibilidade (Docker) | Seção 4 abaixo |
+| 3 | **Rodar a curva de aprendizado (A9)** | Diagnóstico de over/underfitting pedido na especificação | `make learning-curve`; commitar `reports/figs/a9_curva_aprendizado.{png,csv}` e preencher a seção 8 de `reports/resultados.md` |
+| 4 | **Gerar os notebooks em HTML** | O professor vê a EDA e os experimentos sem rodar nada | `make notebooks` e commitar `reports/notebooks/*.html`. O 03 só na máquina com o histórico do MLflow |
+| 5 | **Usuários do GitHub** de Jeronimo, Matheus e Vinícius | Exigido na seção 6 da especificação | Trocar os `_TODO: @usuário_` da tabela do README |
+| 6 | **Google Sites** | Link exigido no README | Criar seguindo `docs/GOOGLE_SITES.md` e colar o link no README |
+| 7 | Ensaiar a demo e gravar vídeo de backup (C6/C7) | Apresentação final | O vídeo também vai para o site |
+| 8 | Testar o clone limpo em outra máquina (B11) | "Execução completa por meio de um único comando" | |
 
 **Limitações para citar no relatório:** o rótulo do stream só existe por ser uma base histórica (num sistema real chegaria com atraso, por chargeback); a DAG não retreina com dados novos de propósito (o stream é o teste final); a base é anonimizada por PCA, o que limita a interpretação das features; os serviços não têm autenticação (portas só em 127.0.0.1); o Airflow com `LocalExecutor` num contêiner só serve para a demo.
 
@@ -62,6 +63,8 @@ make reset && make up          # do zero, com data/raw/creditcard.csv presente
 curl http://localhost:8000/health   # model_loaded=true, model_version = a versão do campeão, threshold=0.468518
 make test                       # smoke test (API)
 make test-unit                  # testes unitários no contêiner
+make learning-curve             # A9: gera reports/figs/a9_curva_aprendizado.*
+make notebooks                  # gera reports/notebooks/*.html
 docker compose restart simulator   # o dashboard deve continuar recebendo transações (tx_id novo)
 ```
 
