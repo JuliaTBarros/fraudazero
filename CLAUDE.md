@@ -75,6 +75,8 @@ make train    # dispara a DAG fraudazero_pipeline
 make check    # valida o docker-compose.yml
 make test     # smoke test (precisa dos serviços de pé)
 make test-unit       # testes unitários dentro do contêiner
+make verify          # checklist PASS/FAIL da stack rodando (scripts/verify_e2e.py)
+make mlflow-artifacts  # ROC e importância das variáveis nas runs antigas do MLflow
 make learning-curve  # A9: curva de aprendizado em reports/figs/ e no MLflow
 make notebooks       # notebooks executados em reports/notebooks/*.html
 ```
