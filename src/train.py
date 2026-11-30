@@ -1,4 +1,4 @@
-"""CLI de dados e treino. Uso: python -m src.train {ingest|prepare|baseline|compare|tune|final|stream_test|monitor}
+"""CLI de dados e treino. Uso: python -m src.train {ingest|prepare|baseline|compare|tune|final|stream_test|monitor|learning_curve}
 
 Chamado pela DAG `fraudazero_pipeline` (venv /opt/train-venv no contêiner do Airflow).
 """
@@ -686,6 +686,110 @@ def stream_test():
     print("stream (limiar 0,5):", at_05)
 
 
+LEARNING_FRACTIONS = (0.1, 0.2, 0.4, 0.6, 0.8, 1.0)
+
+
+def learning_curve():
+    """A9: curva de aprendizado do campeão (RF otimizada) e do baseline (regressão logística).
+
+    Validação fixa = holdout temporal. Treino = os `f` mais RECENTES do desenvolvimento, para que a
+    distância no tempo até o holdout seja a mesma em todos os tamanhos (só a quantidade de dados muda).
+    Para cada tamanho: PR-AUC no próprio treino (in-sample) e no holdout, com IC 95% por bootstrap.
+    Diagnóstico: treino muito acima da validação = overfitting; os dois baixos e juntos = underfitting;
+    validação ainda subindo no fim = mais dados ajudariam. Não escolhe nada (só diagnóstico).
+    Saídas: reports/figs/a9_curva_aprendizado.{png,csv} e uma run no experimento `diagnostico`.
+    """
+    cfg = json.loads(BEST_PARAMS.read_text())
+    champion = cfg["champion"]
+    models = {
+        f"{champion} (campeão)": build_model(
+            champion, cfg["models"].get(champion, {}).get("params", {})
+        ),
+        "logreg (baseline)": baseline_model(),
+    }
+    X, y = validation.load_train()
+    X_dev, y_dev, X_hold, y_hold = validation.split_dev_holdout(X, y)
+    rows = []
+    for name, model in models.items():
+        for frac in LEARNING_FRACTIONS:
+            start = len(X_dev) - int(len(X_dev) * frac)
+            X_tr, y_tr = X_dev.iloc[start:], y_dev.iloc[start:]
+            t0 = time.perf_counter()
+            fitted = clone(model).fit(X_tr, y_tr)
+            fit_s = time.perf_counter() - t0
+            scores = fitted.predict_proba(X_hold)[:, 1]
+            train_pr = validation.metrics(y_tr, fitted.predict_proba(X_tr)[:, 1])[
+                "pr_auc"
+            ]
+            valid = validation.metrics(y_hold, scores)
+            lo, hi, _ = validation.bootstrap_ci(y_hold, scores)
+            rows.append(
+                {
+                    "model": name,
+                    "fraction": frac,
+                    "n_train": len(X_tr),
+                    "n_fraud_train": int(y_tr.sum()),
+                    "train_pr_auc": train_pr,
+                    "valid_pr_auc": valid["pr_auc"],
+                    "valid_pr_auc_ci_low": lo,
+                    "valid_pr_auc_ci_high": hi,
+                    "valid_roc_auc": valid["roc_auc"],
+                    "fit_seconds": fit_s,
+                }
+            )
+            print(
+                f"{name} {frac:.0%}: n={len(X_tr)} ({int(y_tr.sum())} fraudes)"
+                f" treino={train_pr:.4f} holdout={valid['pr_auc']:.4f} [{lo:.3f}; {hi:.3f}]"
+                f" ({fit_s:.0f} s)",
+                flush=True,
+            )
+    curve = pd.DataFrame(rows)
+
+    fig, axes = plt.subplots(1, len(models), figsize=(11, 3.8), sharey=True)
+    for ax, (name, g) in zip(axes, curve.groupby("model", sort=False)):
+        ax.plot(
+            g.n_train, g.train_pr_auc, "o-", color="#2a78d6", label="Treino (in-sample)"
+        )
+        ax.plot(
+            g.n_train, g.valid_pr_auc, "o-", color="#eb6834", label="Holdout temporal"
+        )
+        ax.fill_between(
+            g.n_train,
+            g.valid_pr_auc_ci_low,
+            g.valid_pr_auc_ci_high,
+            color="#eb6834",
+            alpha=0.15,
+            linewidth=0,
+            label="IC 95% (holdout)",
+        )
+        ax.set_title(name)
+        ax.set_xlabel("Linhas de treino (mais recentes do desenvolvimento)")
+        ax.set_ylim(0, 1.02)
+    axes[0].set_ylabel("PR-AUC")
+    axes[0].legend(frameon=False, loc="lower right")
+    fig.suptitle("Curva de aprendizado")
+    fig.tight_layout()
+
+    FIGS.mkdir(parents=True, exist_ok=True)
+    fig.savefig(FIGS / "a9_curva_aprendizado.png", dpi=150)
+    curve.to_csv(FIGS / "a9_curva_aprendizado.csv", index=False)
+    mlflow.set_tracking_uri(config.MLFLOW_TRACKING_URI)
+    mlflow.set_experiment("diagnostico")
+    with mlflow.start_run(run_name="curva-aprendizado"):
+        mlflow.log_params(
+            {
+                "champion": champion,
+                "fractions": ",".join(map(str, LEARNING_FRACTIONS)),
+                "train_window": "fração mais recente do desenvolvimento",
+                "validation": "holdout-temporal-20",
+            }
+        )
+        mlflow.log_figure(fig, "curva_aprendizado.png")
+        mlflow.log_text(curve.to_csv(index=False), "curva_aprendizado.csv")
+    plt.close(fig)
+    print(curve.round(4).to_string(index=False))
+
+
 def monitor():
     """Monitoramento: métricas do modelo nas transações já pontuadas pela API e gravadas no Postgres.
 
@@ -749,6 +853,7 @@ COMMANDS = {
     "final": final,
     "stream_test": stream_test,
     "monitor": monitor,
+    "learning_curve": learning_curve,
 }
 
 if __name__ == "__main__":
