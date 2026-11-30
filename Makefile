@@ -1,4 +1,4 @@
-.PHONY: up down logs reset train check test test-unit fmt
+.PHONY: up down logs reset train check test test-unit learning-curve notebooks fmt
 
 up:
 	docker compose up --build -d
@@ -23,6 +23,17 @@ test:
 
 test-unit:  # testes unitários dentro da imagem (mesma pilha de ML da API), sem depender do .venv local
 	docker compose run --rm --no-deps -v ./tests:/app/tests api python -m pytest -q tests/test_unit.py
+
+# Comandos de treino/relatório dentro do contêiner do Airflow (venv do treino, dataset e MLflow já acessíveis)
+TRAIN_EXEC = docker compose exec airflow bash -c
+
+learning-curve:  # A9: reports/figs/a9_curva_aprendizado.{png,csv} + run no experimento `diagnostico` (~10 min)
+	$(TRAIN_EXEC) "cd /opt/project && PYTHONPATH=/opt/project /opt/train-venv/bin/python -m src.train learning_curve"
+
+notebooks:  # executa os notebooks e salva em reports/notebooks/*.html (o 03 precisa das runs de `comparacao` no MLflow)
+	$(TRAIN_EXEC) "cd /opt/project && for nb in notebooks/0*.ipynb; do \
+	  PYTHONPATH=/opt/project /opt/train-venv/bin/jupyter nbconvert --to html --execute \
+	  --ExecutePreprocessor.timeout=-1 --output-dir reports/notebooks \$$nb || echo \"FALHOU: \$$nb\"; done"
 
 fmt:
 	ruff format .
