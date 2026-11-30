@@ -21,3 +21,9 @@ FRAUD_THRESHOLD = (
 )
 
 DATA_DIR = os.getenv("DATA_DIR", "data")
+
+# Dashboard: Airflow (painel de saúde), moeda dos valores e fuso horário exibido.
+# A base (ULB/Kaggle) é de cartões europeus; o símbolo é só de exibição.
+AIRFLOW_URL = os.getenv("AIRFLOW_URL", "http://airflow:8080")
+DASHBOARD_CURRENCY = os.getenv("DASHBOARD_CURRENCY", "€")
+DASHBOARD_TZ = os.getenv("DASHBOARD_TZ", "America/Recife")
