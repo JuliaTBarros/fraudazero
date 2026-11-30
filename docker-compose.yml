@@ -1,8 +1,21 @@
 # Execução completa: `docker compose up --build -d` (ou `make up`)
 # Portas publicadas só em 127.0.0.1: os serviços não têm autenticação e não devem ficar expostos na rede (ex.: Wi-Fi da faculdade).
+# Logs com rotação: sem isso, dias de simulador + subscriber rodando enchem o disco do Docker.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+
+# Healthcheck HTTP sem curl (a imagem python:slim não tem): usado por mlflow e api.
+x-http-health: &http-health
+  interval: 10s
+  timeout: 5s
+  retries: 30
+  start_period: 20s
+
 x-app: &app
   build: .  # sem `image:` fixo: 5 serviços gravando a mesma tag em paralelo dá conflito no build
   restart: unless-stopped
+  logging: *logging
 
 services:
   mosquitto:
@@ -11,6 +24,7 @@ services:
     volumes:
       - ./docker/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf
     restart: unless-stopped
+    logging: *logging
 
   postgres:
     image: postgres:16
@@ -28,6 +42,7 @@ services:
       timeout: 5s
       retries: 20
     restart: unless-stopped
+    logging: *logging
 
   mlflow:
     <<: *app
@@ -39,7 +54,11 @@ services:
       - --backend-store-uri=postgresql://fraudazero:fraudazero@postgres:5432/mlflow
       - --artifacts-destination=/mlflow/artifacts
       - --serve-artifacts
+      - --workers=2  # padrão 4: cada worker gunicorn custa ~150 MB de RAM e a demo não precisa
     ports: ["127.0.0.1:5001:5000"]
+    healthcheck:
+      <<: *http-health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=3)"]
     volumes:
       - ./mlruns:/mlflow/artifacts
     depends_on:
@@ -62,7 +81,9 @@ services:
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
       AIRFLOW__WEBSERVER__SECRET_KEY: fraudazero-dev-secret
+      AIRFLOW__WEBSERVER__WORKERS: "2"  # padrão 4 (~150 MB cada); 2 bastam para a demo
       MLFLOW_TRACKING_URI: http://mlflow:5000
+      FORCE_RETRAIN: ${FORCE_RETRAIN:-0}  # 1 = a DAG refaz prepare/baseline/final mesmo sem mudanças
     ports: ["127.0.0.1:8080:8080"]
     volumes:
       - ./dags:/opt/airflow/dags
@@ -74,8 +95,9 @@ services:
       postgres:
         condition: service_healthy
       mlflow:
-        condition: service_started
+        condition: service_healthy
     restart: unless-stopped
+    logging: *logging
 
   api:
     <<: *app
@@ -84,8 +106,12 @@ services:
       # vazio = usa a tag `threshold` do modelo campeão (0.468518, escolhido na A8); defina no .env para sobrescrever
       FRAUD_THRESHOLD: ${FRAUD_THRESHOLD:-}
     ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      <<: *http-health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
     depends_on:
-      - mlflow
+      mlflow:
+        condition: service_healthy
 
   subscriber:
     <<: *app
@@ -96,7 +122,7 @@ services:
       mosquitto:
         condition: service_started
       api:
-        condition: service_started
+        condition: service_healthy  # /health responde mesmo sem modelo; só garante que a API subiu
 
   simulator:
     <<: *app
