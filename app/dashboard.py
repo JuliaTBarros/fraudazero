@@ -151,10 +151,17 @@ def style_fig(fig, height):
         },
         bargap=0.08,
     )
+    # automargin: o Plotly aumenta a margem quando um rótulo ou título de eixo não cabe
     fig.update_xaxes(
-        showgrid=False, linecolor=c["rule"], ticks="outside", tickcolor=c["rule"]
+        showgrid=False,
+        linecolor=c["rule"],
+        ticks="outside",
+        tickcolor=c["rule"],
+        automargin=True,
     )
-    fig.update_yaxes(gridcolor=c["rule"], zeroline=False, linecolor=c["rule"])
+    fig.update_yaxes(
+        gridcolor=c["rule"], zeroline=False, linecolor=c["rule"], automargin=True
+    )
     return fig
 
 
@@ -279,6 +286,13 @@ def flow_chart(df):
     ).reset_index()
     # o primeiro e o último minuto da janela estão pela metade: cairiam no gráfico sem motivo
     per_min = per_min.iloc[1:-1]
+    # com a stack desligada por horas, a linha viraria um traço no zero: fica só o trecho contínuo mais recente
+    idle = per_min["tx"].eq(0)
+    long_gap = (
+        idle.groupby((~idle).cumsum()).cumsum() > 10
+    )  # mais de 10 min sem transações
+    if long_gap.any():
+        per_min = per_min.loc[long_gap[long_gap].index[-1] + 1 :]
     if len(per_min) < 2:
         note("O gráfico aparece a partir do segundo minuto de fluxo.")
         return
@@ -311,6 +325,8 @@ def flow_chart(df):
         col=1,
     )
     fig.update_yaxes(rangemode="tozero", tickformat=",d", nticks=4)
+    if per_min["alerts"].max() <= 4:  # poucos alertas: marcas inteiras (sem "0, 1, 1")
+        fig.update_yaxes(dtick=1, row=2, col=1)
     fig.update_xaxes(tickformat="%H:%M")
     chart(style_fig(fig, 300), "flow")
 
@@ -555,6 +571,11 @@ def tab_infra(df, db_error, health, pills):
         )
         lat = df.dropna(subset=["latency_ms"]).set_index("received_at").sort_index()
         lat = lat["latency_ms"]
+        gaps = lat.index.to_series().diff() > pd.Timedelta(
+            minutes=10
+        )  # stack desligada
+        if gaps.any():  # só o trecho contínuo mais recente, como no fluxo por minuto
+            lat = lat[lat.index >= gaps[gaps].index[-1]]
         if len(lat) < 2:
             note("Ainda sem medições de latência.")
             return
