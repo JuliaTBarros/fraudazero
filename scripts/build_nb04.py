@@ -139,7 +139,7 @@ md("""
 md("""
 ## 3. Generalização: teste final no `stream.csv`
 
-O campeão foi retreinado em todo o `train.csv` (versão 6 do modelo `fraudazero`, alias `champion`) e avaliado **uma única vez** nas 56.962 transações do stream (75 fraudes), que nunca participaram de nenhuma escolha.
+O campeão foi retreinado em todo o `train.csv` (modelo `fraudazero`, alias `champion`) e avaliado **uma única vez** nas 56.962 transações do stream (75 fraudes), que nunca participaram de nenhuma escolha.
 """)
 code("""
 show("a8_stream_confusion_matrix.png", width=420)
