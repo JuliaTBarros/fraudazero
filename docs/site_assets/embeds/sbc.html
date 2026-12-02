@@ -1,0 +1,32 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap');
+:root{--ink:#15232d;--muted:#55656f;--line:#d6dee3;--bg:#f3f5f6;--card:#fff;--pri:#2f6f9f;--pri-soft:#e6eff6;--red:#b42318;--green:#1e7b4f}
+*{box-sizing:border-box;margin:0}
+html,body{overflow:hidden;background:transparent}
+body{font:15px/1.45 "IBM Plex Sans",system-ui,sans-serif;color:var(--ink);padding:4px}
+.num{font-family:"IBM Plex Sans Condensed","IBM Plex Sans",sans-serif;font-variant-numeric:tabular-nums}
+.src{font-size:12px;color:var(--muted);margin-top:10px}
+body{width:780px}</style></head><body>
+<!-- Blocos do relatório SBC. Troque cada texto entre [ESPAÇO ABERTO ...] pelo conteúdo final
+     e os href="#" pelos links do PDF e dos slides. -->
+<style>
+.wrap{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+.b{background:#fff;border:1px solid var(--line);border-left:4px solid var(--pri);border-radius:8px;padding:16px 18px}
+.b h3{font-size:16px;font-weight:600;margin-bottom:6px}
+.b p{font-size:14px;color:var(--ink)}
+.b .open{color:var(--muted);font-style:italic}
+.wide{grid-column:1/-1}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.btn{font:500 14px "IBM Plex Sans",sans-serif;text-decoration:none;padding:8px 16px;border-radius:6px;background:var(--pri);color:#fff}
+.btn.sec{background:#fff;color:var(--pri);border:1px solid var(--pri)}
+</style>
+<div class="wrap">
+ <div class="b wide"><h3>Resumo</h3><p class="open">[ESPAÇO ABERTO: colar o resumo do relatório SBC, até 10 linhas]</p></div>
+ <div class="b wide"><h3>Abstract</h3><p class="open">[ESPAÇO ABERTO: colar o abstract em inglês]</p></div>
+ <div class="b"><h3>Relatório completo</h3><p>Artigo no template SBC, com método, validação e resultados.</p>
+  <div class="btns"><a class="btn" href="#" target="_blank" rel="noopener">Abrir o PDF</a></div></div>
+ <div class="b"><h3>Apresentação</h3><p>Slides usados na demo do sistema rodando.</p>
+  <div class="btns"><a class="btn sec" href="#" target="_blank" rel="noopener">Abrir os slides</a></div></div>
+ <div class="b wide"><h3>Conclusões e trabalhos futuros</h3><p class="open">[ESPAÇO ABERTO: colar a seção de conclusões do relatório]</p></div>
+</div>
+<script>function fz(){document.body.style.zoom=innerWidth/780}addEventListener("resize",fz);fz()</script>
+</body></html>
