@@ -1,4 +1,4 @@
-.PHONY: up down logs reset train check test test-unit verify learning-curve mlflow-artifacts notebooks fmt
+.PHONY: up down logs reset train experiments check test test-unit verify learning-curve mlflow-artifacts notebooks fmt
 
 up:
 	docker compose up --build -d
@@ -14,6 +14,9 @@ reset:
 
 train:
 	docker compose exec airflow airflow dags trigger fraudazero_pipeline
+
+experiments:  # A6-A9 num clone limpo: comparação, otimização, teste no stream, curva de aprendizado e notebooks (~4-5 h)
+	docker compose exec airflow airflow dags trigger fraudazero_experiments
 
 check:
 	docker compose config -q && echo "docker-compose.yml ok"
@@ -36,10 +39,8 @@ learning-curve:  # A9: reports/figs/a9_curva_aprendizado.{png,csv} + run no expe
 mlflow-artifacts:  # completa runs antigas com curva ROC, importância das variáveis e figuras da otimização (sem retreinar)
 	$(TRAIN_EXEC) "cd /opt/project && PYTHONPATH=/opt/project /opt/train-venv/bin/python -m src.train backfill_artifacts"
 
-notebooks:  # executa os notebooks e salva em reports/notebooks/*.html (o 03 precisa das runs de `comparacao` no MLflow)
-	$(TRAIN_EXEC) "cd /opt/project && for nb in notebooks/0*.ipynb; do \
-	  PYTHONPATH=/opt/project /opt/train-venv/bin/jupyter nbconvert --to html --execute \
-	  --ExecutePreprocessor.timeout=-1 --output-dir reports/notebooks \$$nb || echo \"FALHOU: \$$nb\"; done"
+notebooks:  # executa os notebooks: reports/notebooks/*.ipynb (com saídas, legíveis no GitHub) e *.html
+	$(TRAIN_EXEC) "cd /opt/project && PYTHONPATH=/opt/project /opt/train-venv/bin/python -m src.train notebooks"
 
 fmt:
 	ruff format .

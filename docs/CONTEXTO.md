@@ -5,37 +5,38 @@ Cada etapa registra: o que foi feito, arquivos, decisões e justificativas, núm
 
 ## Estado atual
 
-- **Sessão 2 concluída (A6, A7 e A8).** Campeão: **Random Forest otimizada**, `champion` = **versão 6**, limiar **0,468518**. Holdout PR-AUC 0,760 [0,626; 0,873]. **Teste final no stream (uma vez): PR-AUC 0,789 [0,696; 0,872], recall 0,707, precisão 0,964, 2 falsos alarmes.** A API serve a v6 com o limiar, sem mudar o contrato; a DAG não sobrescreve o campeão.
-- **Achado principal para o relatório (S2.4):** o k-fold estratificado embaralhado superestima os modelos flexíveis em 0,03–0,12 de PR-AUC; o 5-fold temporal concorda com o holdout. A A7 otimizou pelo temporal.
-- **Próximo:** A9 (curva de aprendizado) e A10 (`reports/resultados.md`). Pendências das frentes B e C na passagem de bastão (fim do arquivo), incluindo fixar `FRAUD_THRESHOLD=0.468518` no compose.
-- **Irvin:** nada foi commitado. Verificações pré-commit na S2.8 (dados do campeão, experimentos do MLflow, ponto de operação com recall ≥ 0,80, reprodutibilidade). Commits sugeridos #7 a #13 na tabela abaixo. `docs/PAUSA.md` e `data/optuna.db` não entram.
-- **Atenção nesta máquina:** a porta 8080 continua ocupada por outro projeto seu; o Airflow roda em **8081** por um override local, fora do repositório. A API está rodando com `FRAUD_THRESHOLD=0.468518` passado pelo shell; um `make up` comum volta para 0,5 até a frente B mudar o padrão.
+- **Sessão 3 (03/12):** correções pós-auditoria ([docs/AUDITORIA.md](AUDITORIA.md)).
+  - Intervalo do k-fold corrigido para +0,03 a +0,12.
+  - `a8_campeao.py` lê o campeão pelo alias no Model Registry.
+  - Subscriber resiste ao Postgres fora do ar (testado: sem perda e sem reinício).
+  - `AIRFLOW_PORT` com padrão 8080.
+  - Esqueleto do relatório no template SBC oficial (compila).
+  - **A9 escrita** no `resultados.md` §8.
+- **Campeão inalterado:** Random Forest otimizada, `champion` = v6, limiar 0,468518; stream PR-AUC 0,789 [0,696; 0,872].
+- **Branch `irvin/correcoes-auditoria`** (criada a partir de `edd4741`). DAG `fraudazero_experiments`: **não será criada aqui**; existe na máquina de um colega (S3.10).
+- **Integração com o trabalho paralelo (S3.10):** prevalecem desta branch o `a8_campeao.py` pelo alias `champion` e o tratamento de erro do subscriber.
+- **Falta para a entrega** (AUDITORIA, item (a)): texto do relatório SBC, @ do GitHub e Google Sites no README, "Projeto 6" no dashboard, notebooks em HTML, métricas ao vivo de uma demo com o campeão.
+- **Irvin:** nada foi commitado. Commits desta sessão: S0 a S6 na tabela abaixo (o Irvin commita e faz o push).
 
 ---
 
 ## Commits sugeridos
 
-Os commits 1 a 6 (sessão 1) **já estão feitos**: foram juntados no commit `b4d4794` e mergeados em `main` pelo PR #1. Os da sessão 2 começam no #7.
+Já feitos: sessão 1 (#1–#6) no commit `b4d4794` (PR #1) e sessão 2 (#7–#13) no `8bd4fb6` (PR #2), ambos no `main`. Branch atual: `revisao/geral-entrega` (30 commits do Jeronimo, até `edd4741`).
+
+**Sessão 3**, na branch `irvin/correcoes-auditoria` (nesta ordem; cada commit fica consistente sozinho):
 
 | # | Mensagem | Arquivos |
 |---|---|---|
-| 1 | `Fixa as versões da pilha do modelo iguais no treino e na API` | `requirements.txt`, `docker/airflow/requirements.txt` |
-| 2 | `Roda a DAG uma vez por dia em vez de a cada hora` | `dags/fraud_pipeline.py` |
-| 3 | `Adiciona pré-processamento no Pipeline, validação reutilizável e baseline completo no MLflow` | `src/features.py`, `src/validation.py`, `src/train.py` |
-| 4 | `Adiciona a EDA do bootstrap dataset com 7 visualizações interpretadas` | `notebooks/01_eda.ipynb`, `reports/figs/eda_01_classes.png` … `reports/figs/eda_07_pca.png` (7) |
-| 5 | `Adiciona a validação do baseline: holdout temporal, k-fold, estabilidade e LOO` | `notebooks/02_experimentos.ipynb`, `reports/figs/val_01_baseline_pr_holdout.png`, `reports/figs/val_02_baseline_confusao_holdout.png`, `reports/figs/val_03_baseline_estabilidade_folds.png` |
-| 6 | `Documenta decisões, resultados e passagem de bastão da base de ML` | `docs/CONTEXTO.md` |
-| 7 | `Formata o notebook de EDA com ruff` | `notebooks/01_eda.ipynb` (só formatação; a do notebook 02 vai junto no #8, mesmo arquivo) |
-| 8 | `Separa desenvolvimento e holdout temporal e adiciona validação temporal e IC por bootstrap` | `src/validation.py`, `notebooks/02_experimentos.ipynb`, `reports/figs/val_03_baseline_estabilidade_folds.png` |
-| 9 | `Implementa a comparação, a otimização, o campeão e o teste final no stream (compare, diagnose, tune, final, stream_test)` | `src/train.py` (depende do #8), `.gitignore` (`data/optuna.db`) |
-| 10 | `Adiciona o notebook 03 de comparação de modelos com análise crítica` | `notebooks/03_comparacao.ipynb`, `scripts/build_nb03.py`, `scripts/nb03_texto.json`, `reports/figs/cmp_01_pr_auc.png` … `reports/figs/cmp_07_estratificado_temporal_holdout.png` (7) |
-| 11 | `Registra a otimização de hiperparâmetros da RF e do MLP (A7)` | `reports/figs/opt_random-forest_historico.png`, `opt_random-forest_importancia.png`, `opt_mlp-smote_historico.png`, `opt_mlp-smote_importancia.png` |
-| 12 | `Escolhe a Random Forest otimizada como campeã com limiar 0,468518 (A8)` | `src/best_params.json`, `scripts/a8_campeao.py`, `reports/figs/a8_01_limiar.png`, `a8_02_confusao_antes_depois.png`, `a8_stream_confusion_matrix.png`, `a8_stream_pr_curve.png` |
-| 13 | `Documenta a sessão 2 da frente A (protocolo, diagnóstico, A6, A7, A8)` | `docs/CONTEXTO.md` (por último) |
+| S0 | `chore(docs): remove o resumo de emergência da queda de energia` | `docs/PAUSA.md` (removido com `git rm`; o conteúdo já está neste arquivo) |
+| S1 | `fix(subscriber): não perde mensagens nem derruba o loop com o Postgres fora do ar` | `subscriber/main.py`, `tests/test_unit.py` |
+| S2 | `fix(scripts): a8_campeao lê o campeão pelo alias champion no Model Registry` | `scripts/a8_campeao.py`, `reports/figs/a8_01_limiar.png`, `reports/figs/a8_02_confusao_antes_depois.png` |
+| S3 | `build(compose): porta do Airflow configurável por AIRFLOW_PORT (padrão 8080)` | `docker-compose.yml`, `.env.example`, `scripts/verify_e2e.py`, `README.md` |
+| S4 | `docs(relatorio): esqueleto do relatório no template SBC oficial` | `reports/relatorio/main.tex`, `reports/relatorio/referencias.bib`, `reports/relatorio/sbc-template.sty`, `reports/relatorio/sbc.bst`, `reports/relatorio/secoes/01_introducao.tex` … `07_conclusao.tex` (7), `.gitattributes`, `.gitignore` |
+| S5 | `docs(resultados): curva de aprendizado (A9) e intervalo correto da inflação do k-fold estratificado` | `reports/resultados.md`, `reports/figs/a9_curva_aprendizado.png`, `reports/figs/a9_curva_aprendizado.csv` |
+| S6 | `docs: auditoria da entrega e diário da sessão 3` | `docs/AUDITORIA.md`, `docs/CONTEXTO.md` (por último) |
 
-Não commitar: `docs/PAUSA.md` (resumo de emergência da queda de energia, já incorporado aqui; pode ser apagado) e `data/optuna.db` (já está no `.gitignore`).
-
-Os notebooks estão salvos **sem saídas** (o filtro `nbstripout` também está ativo no clone). Nenhum dado (`data/`) nem artefato do MLflow (`mlruns/`) entra nos commits; ambos já estão no `.gitignore`.
+**Não commitar:** `data/optuna.db` (já no `.gitignore`). **Notebooks 03 e 04:** o `git checkout` foi feito, mas eles continuam aparecendo como modificados. O motivo é o filtro `nbstripout` deste clone, que normaliza o JSON de notebooks commitados sem o filtro; com o filtro desligado, não há diferença nenhuma. Não entram em nenhum commit (os comandos listam os arquivos um a um).
 
 ---
 
@@ -621,9 +622,9 @@ PR-AUC por split temporal: logreg 0,706 · 0,708 · 0,492 · 0,807 · 0,867; RF 
 | logreg − knn-under-smote | +0,127 | [+0,040; +0,224] | 1,00 |
 
 **Conclusões (texto para a análise crítica e o relatório)**
-1. **A hipótese se confirma.** Em todos os modelos flexíveis, o 5-fold estratificado supera o temporal em +0,05 a +0,12, e o temporal fica perto do holdout (diferença ≤ 0,04 em todos, exceto a árvore). No modelo linear, as três estimativas coincidem (0,720 / 0,716 / 0,733). O viés está no **embaralhamento**, e ele cresce com a capacidade do modelo.
+1. **A hipótese se confirma.** Em todos os modelos flexíveis, o 5-fold estratificado supera o temporal em +0,03 a +0,12 (o +0,03 é do AdaBoost com SMOTE, avaliado depois, na S2.5; entre os modelos desta tabela, o mínimo é +0,05), e o temporal fica perto do holdout (diferença ≤ 0,04 em todos, exceto a árvore). No modelo linear, as três estimativas coincidem (0,720 / 0,716 / 0,733). O viés está no **embaralhamento**, e ele cresce com a capacidade do modelo.
 2. **Mecanismo:** RF e MLP chegam a PR-AUC de treino ~1,0, ou seja, memorizam as fraudes do treino. Fraudes vêm em rajadas próximas no tempo (EDA, Fig. 3); no k-fold embaralhado, fraudes "irmãs" caem no treino e na validação, e a memorização vira acerto. No corte temporal, as fraudes da validação são de outro momento, e a vantagem some. A logística, que não consegue memorizar (treino 0,72), não ganha nada com o embaralhamento.
-3. **O 5-fold estratificado superestima o desempenho futuro dos modelos flexíveis em ~0,08–0,12 de PR-AUC.** Ele continua útil para medir **estabilidade** (desvio baixo, ~0,01–0,03), mas não para estimar o desempenho em produção nem para ordenar modelos de capacidades diferentes.
+3. **O 5-fold estratificado superestima o desempenho futuro dos modelos flexíveis em +0,03 a +0,12 de PR-AUC.** Ele continua útil para medir **estabilidade** (desvio baixo, ~0,01–0,03), mas não para estimar o desempenho em produção nem para ordenar modelos de capacidades diferentes.
 4. **O holdout tem pouco poder estatístico:** com 52 fraudes, o IC 95% de cada modelo tem ~±0,13 de largura. A RF tem o melhor holdout, mas **a vantagem sobre a logística, o MLP e o KNN não é significativa** (os ICs pareados incluem o zero). Só são significativamente piores que a RF: Árvore, KNN com SMOTE e AdaBoost balanceado.
 5. **A CV temporal também é ruidosa** (desvio de ~0,07–0,14), porque cada bloco tem só 33–66 fraudes e os blocos diferem entre si (o split 3 é difícil para todos). Nenhuma estimativa isolada é confiável; o relatório deve mostrar as três e o IC.
 
@@ -876,3 +877,131 @@ Mesmo modelo e mesmos scores da escolha do limiar oficial (modelo de desenvolvim
 | **B/C** | `ruff check .` aponta 11 avisos em `api/`, `app/`, `embedded/`, `subscriber/` (`BLE001`, `S110`, `I001`) |
 | **C** | Dashboard e relatório: usar o limiar 0,468518 e as métricas do campeão (S2.7). Números para o relatório: S2.2 a S2.7 |
 | **README** | Conflito comum da porta 8080 (sessão 1, etapa 2) |
+
+---
+
+# Sessão 3 (03/12/2026) — correções pós-auditoria
+
+Branch `revisao/geral-entrega` (`edd4741`, igual ao GitHub). Auditoria completa em [docs/AUDITORIA.md](AUDITORIA.md). Nada foi commitado.
+
+## S3.1 — Intervalo da inflação do k-fold estratificado
+
+Conferido no MLflow original (experimento `comparacao`, estratificado − temporal da PR-AUC): AdaBoost com SMOTE **+0,0300** (0,8014 → 0,7714), KNN +0,0465, RF +0,0801, KNN com SMOTE +0,0874, MLP +0,0885, Árvore +0,0956, MLP com SMOTE **+0,1183** (0,8496 → 0,7313). Logística +0,0041 (não é flexível). O intervalo certo é **+0,03 a +0,12**.
+- Corrigido em `reports/resultados.md` §3 ("+0,05 a +0,12" → "+0,03 a +0,12", com os dois extremos) e na S2.4 deste arquivo (duas frases; a S2.4 foi escrita antes de existir o AdaBoost com SMOTE, por isso dizia +0,05).
+- O notebook 03 e o `scripts/nb03_texto.json` **já estavam certos** ("de 0,03 a 0,12"). `docs/DEMO.md` e `docs/GOOGLE_SITES.md` dizem "até 0,12", o que está correto.
+
+## S3.2 — `scripts/a8_campeao.py` lê o campeão pelo Model Registry
+
+- **Padrão (sem argumentos):** busca a versão do modelo pelo alias `fraudazero@champion`, pega o `run_id` de origem dessa versão e lê dali o `holdout_scores.csv`. Funciona em qualquer máquina e sempre aponta para o campeão real. **Só analisa:** tabela, limiar e figuras; **não grava** o `src/best_params.json`.
+- **`--run <run_id> --modelo <nome>`:** só para escolher um campeão **novo** antes do `final`. Aponta a run pelo id, nunca pelo nome, e grava `champion` e `threshold` no `best_params.json`.
+- **Por que o modo padrão não grava:** o `final` guarda o hash do `best_params.json` na versão do modelo e retreina quando o arquivo muda. Se o script regravasse o arquivo com outro `champion_source_run`, a DAG diária retreinaria e criaria uma versão nova do campeão.
+- **Validação:**
+  - Modo padrão: campeão v6, run `random-forest-champion` (`04c8c420…`), limiar 0,468518, recall 0,7115, precisão 0,9487 (os mesmos números da S2.7); `best_params.json` com o mesmo sha256.
+  - Modo `--run 16177e0b… --modelo random-forest`: gravou o arquivo com o conteúdo idêntico ao anterior.
+  - Sem `--modelo`: sai com erro (código 2).
+  - O `holdout_scores.csv` da run do campeão é idêntico ao da run `random-forest-tuned` (S2.8), então o limiar não muda.
+- As duas figuras `a8_01_limiar.png` e `a8_02_confusao_antes_depois.png` foram regeneradas. Mudou só o título, que agora traz a run do campeão (`random-forest-champion`); os números são os mesmos.
+
+## S3.3 — Subscriber com o Postgres fora do ar
+
+**Antes:** sem tratamento. O `INSERT` dentro do `on_message` lançava exceção, o loop do paho caía e o contêiner era reiniciado pelo Docker.
+**Agora** (`subscriber/main.py`, função `save`):
+- Erro de **conexão** (`OperationalError`, `InterfaceError`): espera 3 s e tenta de novo até o banco voltar. O callback fica bloqueado de propósito, então o PUBACK só sai depois da gravação. Se a conexão MQTT cair nesse meio-tempo, a sessão persistente faz o broker reentregar, e o `ON CONFLICT` ignora a cópia.
+- Outros erros de banco (dado inválido): registra no log e descarta, para não travar o fluxo.
+
+**Testes**
+- **Unitário novo:** `test_subscriber_retries_while_postgres_is_down` simula duas falhas de conexão e confere que a mensagem é gravada. Total: 12 passed, 2 skipped (os de smoke; ver S3.5).
+- **Teste real:** stack original, `subscriber` e `simulator` reconstruídos com o código atual (`docker compose up -d --build --no-deps subscriber simulator`); `docker stop` no Postgres com o fluxo rodando.
+
+| Queda | Resultado |
+|---|---|
+| 20 s | Gravações pararam às 10:54:22 (transação 18) e voltaram às 10:54:55, com o acúmulo (19 a 93) gravado em ~5 s. A chamada ficou presa no timeout de conexão e o banco voltou antes da primeira falha, então o caminho de nova tentativa não chegou a rodar |
+| 45 s | 8 linhas "Postgres indisponível ao gravar tx-…-210 (OperationalError); tentando de novo em 3s" no log |
+| **Total** | **363 transações da execução, índices contínuos de 0 a 362, 0 sem score, 0 reinícios do subscriber** |
+
+**Limite que continua:** o Mosquitto está com `persistence false` e usa o limite padrão de fila (1.000 mensagens): uma queda maior que ~8 min a 2 msg/s, ou um reinício do broker, ainda pode perder mensagens (AUDITORIA, pendência 3).
+
+## S3.4 — Porta do Airflow (`AIRFLOW_PORT`)
+
+A variável **não existia**: a porta 8080 estava fixa em `docker-compose.yml:87`. Implementado:
+- `docker-compose.yml`: `ports: ["127.0.0.1:${AIRFLOW_PORT:-8080}:8080"]`.
+- `.env.example`: `AIRFLOW_PORT=8080`, com o comentário de que outra porta (ex.: 8081) vai só no `.env` local.
+- `scripts/verify_e2e.py`: a URL padrão do Airflow usa a mesma variável.
+- `README.md` ("Problemas comuns"): troca do `compose.override.yml` pela variável.
+
+Validado com `docker compose config`: sem `.env`, publica **8080**; com `AIRFLOW_PORT=8081`, publica 8081. Nenhum `.env` foi criado (a 8080 está livre nesta máquina desde que o outro contêiner foi parado).
+
+## S3.5 — Testes pulados
+
+Os 2 testes pulados são os de `tests/test_smoke.py` (`/health` e `/predict`): eles se pulam de propósito quando a API não está no ar ("API não está no ar (rode `make up`)"). Com a stack de pé, passam: 2 de 2 no teste do clone limpo (AUDITORIA, Parte 2). É assim que o professor os rodaria (`make test` depois do `make up`). **Nada a corrigir.**
+
+## S3.6 — Esqueleto do relatório no template SBC
+
+- **Template baixado do site oficial da SBC:** `https://www.sbc.org.br/wp-content/uploads/2024/07/modelosparapublicaodeartigos.zip` ("Modelos para publicação de artigos": `.doc`, `.odt`, `.pdf` e `template-latex/`). O PDF do pacote tem o mesmo conteúdo do `sbc_template.pdf` anexo ao enunciado ("Instructions for Authors of SBC Conferences", 4 páginas).
+- `reports/relatorio/sbc-template.sty` e `sbc.bst` copiados **sem nenhuma alteração** (sha256 iguais aos do pacote: `dbe513d5…` e `d884c679…`). Como os dois usam CRLF e o repositório tem `core.autocrlf=true`, entraram no `.gitattributes` como `-text`, para o git guardá-los byte a byte.
+- `main.tex`: cabeçalho do `sbc-template.tex` oficial (`article` 12pt, `sbc-template`, `graphicx,url`, `inputenc`, `babel` brazil, `\sloppy`, título, autores, endereço, abstract e resumo) e `\input` para as 7 seções. **Única diferença do exemplo oficial:** ele declara `inputenc` duas vezes (`utf8` e `latin1`); aqui fica só `utf8`, porque os arquivos estão em UTF-8. Autores tirados do README; título só "FraudaZero"; abstract e resumo vazios.
+- `secoes/01_introducao.tex` … `07_conclusao.tex`: só o `\section{...}` (Introdução, Dados e Análise Exploratória, Validação, Modelagem, Arquitetura, Limitações, Conclusão).
+- `referencias.bib` vazio. As linhas `\bibliographystyle{sbc}` e `\bibliography{referencias}` ficam **comentadas** no `main.tex`: com o `.bib` vazio, o BibTeX gera uma lista sem itens e o LaTeX acusa erro. Descomentar na primeira `\cite`.
+- **Compilação testada:** não há LaTeX nesta máquina, então compilei num contêiner descartável (`texlive/texlive:latest-small` + `tlmgr install titlesec caption babel-portuges times psnfss geometry etoolbox url`). `pdflatex main.tex` → `main.pdf`, 1 página, sem erros nem avisos. Os arquivos gerados foram apagados.
+- `.gitignore`: `*.aux`, `*.log`, `*.bbl`, `*.blg`, `*.out`, `*.synctex.gz`, `*.fdb_latexmk`, `*.fls`, `*.toc`.
+
+## S3.7 — A9: curva de aprendizado
+
+`python -m src.train learning_curve` (local, contra o MLflow original): experimento `diagnostico`, run `curva-aprendizado` (`e814a77da8d94699ac738c95c9e86e30`); `reports/figs/a9_curva_aprendizado.png` e `.csv`. Tabela completa e leitura em `reports/resultados.md` §8. Resumo:
+- **Consistência:** com 100% do desenvolvimento, RF 0,7601 e logística 0,7330, idênticos à A7 e ao baseline.
+- **RF:** treino 0,98–1,00 em todas as frações; a distância para o holdout (~0,24) não diminui. O overfitting é estrutural, não falta de dados. O holdout sobe de 0,684–0,689 (10–20%) para 0,756 (40%) e estabiliza em 0,756–0,760 até 100%: mais dados do mesmo período dificilmente ajudariam.
+- **Logística:** de 40% em diante, treino e holdout ficam juntos em ~0,73–0,79 (underfitting).
+- **Ressalva:** os 10% mais recentes do desenvolvimento (horas 32–35, manhã do 2º dia) têm só 7 fraudes; os 20% incluem a madrugada do 2º dia e têm 74. As frações pequenas só mostram tendência.
+- **Métricas ao vivo** (`resultados.md` §9): continuam `TODO`. As runs de `monitoramento` que já existem medem uma tabela pontuada quase toda pelo baseline, então não servem para citar o campeão (aviso escrito no arquivo).
+
+## S3.8 — DAG `fraudazero_experiments` (decidido: não criar nesta branch)
+
+**Essa DAG não existe** no repositório nem no GitHub (`origin/revisao/geral-entrega` = `edd4741`). Na auditoria ela foi só uma sugestão (item (a)3: um alvo que recrie `comparacao` e `otimizacao` num `make up` do zero). **Não foi criada:** seria uma DAG nova, que treina por ~1–2 h, e isso muda o escopo da entrega. **Decisão do Irvin (03/12):** não criar; a DAG já existe na máquina de um colega e entra com o trabalho dele (S3.10).
+
+## S3.9 — Estado da stack nesta máquina
+
+- **Stack original:**
+  - `subscriber` e `simulator` foram recriados com o código atual (para o teste da S3.3).
+  - Os outros contêineres continuam os antigos.
+  - O Airflow ficou desligado nesta sessão; a DAG `fraudazero_pipeline` continua **pausada** desde a auditoria.
+  - `champion` = v6.
+  - Experimento novo no MLflow: `diagnostico` (1 run, a A9).
+- **Docker:** imagem `texlive/texlive:latest-small` (2,24 GB) baixada para o teste do LaTeX. Pode ser removida com `docker image rm texlive/texlive:latest-small`.
+
+## S3.10 — Trabalho paralelo de um colega e regras de integração
+
+Existe trabalho de outro integrante, **ainda não publicado**, feito em paralelo a esta branch:
+- DAG `fraudazero_experiments` (recria os experimentos `comparacao` e `otimizacao`; resolve o item (a)3 da auditoria);
+- persistência do Mosquitto (resolve o resto da pendência 3 da auditoria: fila e reinício do broker);
+- correção dos gráficos do dashboard;
+- notebooks commitados **com saídas**;
+- `docs/site_assets` (material do Google Sites).
+
+**Na integração (merge ou rebase com a branch do colega), devem prevalecer desta branch (`irvin/correcoes-auditoria`):**
+1. **`scripts/a8_campeao.py` pelo alias `champion`** (S3.2): sem argumentos, acha o campeão no Model Registry e não grava o `best_params.json`; `--run <run_id> --modelo <nome>` só para escolher um campeão novo. Qualquer versão que volte a buscar a run pelo nome traz de volta o problema de runs com o mesmo nome.
+2. **Tratamento de erro do subscriber** (S3.3): `save()` com nova tentativa para `OperationalError`/`InterfaceError` e descarte com log para os outros erros de banco, junto com o teste `test_subscriber_retries_while_postgres_is_down`. A persistência do Mosquitto do colega complementa isso; não substitui.
+
+**Pontos de atenção no merge:**
+- **Notebooks com saídas × `nbstripout`:** este clone tem o filtro ativo (`.git/info/attributes`); notebooks commitados com saída aparecem sempre como modificados, e um `git add` neles remove as saídas. Combinar no grupo se os `.ipynb` ficam com ou sem saída (o `CLAUDE.md` pede sem saída; os HTML em `reports/notebooks/` cumprem o papel de "notebook com saídas").
+- **`docker-compose.yml`:** esta branch mudou só a porta do Airflow (`${AIRFLOW_PORT:-8080}`); a persistência do Mosquitto deve mexer no serviço `mosquitto` e em `docker/mosquitto/mosquitto.conf`, o que tende a não conflitar.
+- **`reports/resultados.md` e `docs/CONTEXTO.md`:** esta branch escreveu a A9 (§8) e corrigiu o intervalo do k-fold (§3). Se o colega também mexer nesses arquivos, conferir esses trechos.
+
+## S3.11 — Integração com o trabalho paralelo (branch `jera/integracao`)
+
+Branch criada a partir de `origin/irvin/correcoes-auditoria`, com o trabalho do Jeronimo reaplicado por cima (backup local antes da integração: branch `backup/jera-local-1`, sem push).
+
+**Entrou do trabalho do Jeronimo:**
+- DAG manual `fraudazero_experiments` e `make experiments` (A6, A7, teste no stream, A9 e exportação dos notebooks; a S3.8 fica superada). O `tune` não regrava o `best_params.json` se o modelo já estiver lá; só informa se a busca reproduziu os parâmetros.
+- `python -m src.train notebooks` / `make notebooks`: grava em `reports/notebooks/` o `.ipynb` executado com `keep_output: true` (o `nbstripout` respeita e mantém as saídas) e o `.html`. Os de `notebooks/` continuam sem saída.
+- Persistência do Mosquitto (`persistence true`, volume `mosquitto-data`): resolve o limite registrado no fim da S3.3 (fila e reinício do broker).
+- Dashboard: os gráficos de fluxo e latência mostram só o trecho contínuo mais recente (antes, com a stack desligada por horas, viravam uma linha no zero) e marcas inteiras no eixo de alertas.
+- Figuras em 200 dpi sem cortes (`savefig.bbox="tight"`, `pad_inches`), `docs/site_assets/` (prints e blocos HTML do Google Sites), curva PR do stream rotulada `champion` (sem número de versão).
+
+**Conflitos e como foram resolvidos:**
+- `scripts/a8_campeao.py` e `src/best_params.json`: versão desta branch (alias `champion`, S3.2). A troca de `champion_source_run` para o nome da run foi descartada (mudaria o hash e retreinaria o campeão).
+- `subscriber/main.py`: versão desta branch (S3.3); sem conflito.
+- `AIRFLOW_PORT`: uma implementação só, a da S3.4 (`${AIRFLOW_PORT:-8080}` no compose e `AIRFLOW_PORT=8080` no `.env.example`). O `scripts/verify_e2e.py` lê a variável do ambiente e, se ela não existir, do `.env` local.
+- `README.md`: texto da S3.4 em "Problemas comuns" + a seção "Reproduzir os experimentos do relatório".
+- `reports/resultados.md`: mantidos a A9 (§8) e o intervalo "+0,03 a +0,12" (§3) desta branch; acrescentada só a §11 (reprodução). Uma troca do "±0,13" por "±0,12" foi descartada: o IC é assimétrico ([0,626; 0,873]) e o texto original é defensável.
+
+**Reprodução numa stack nova (03/12):** ver `reports/resultados.md` §11. A A9 desta branch (S3.7) não foi refeita na outra máquina: a etapa `learning_curve` da DAG ficou para depois da entrega, porque a máquina é ~3× mais lenta.
