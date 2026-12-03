@@ -7,6 +7,7 @@ import time
 import paho.mqtt.client as mqtt
 import requests
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
 
 from src.common import config
 
@@ -48,6 +49,34 @@ RESCORE_EVERY_S = 30
 http = (
     requests.Session()
 )  # conexão reaproveitada com a API (sem novo handshake TCP por transação)
+
+
+DB_RETRY_S = 3  # espera entre tentativas de gravar com o Postgres fora do ar
+
+
+def save(engine, row):
+    """Grava a transação. Com o Postgres fora do ar, tenta de novo até ele voltar.
+
+    Bloqueia o callback de propósito: o loop do paho não cai e a mensagem não é perdida (o PUBACK só
+    sai depois da gravação; se a conexão MQTT cair nesse meio-tempo, a sessão persistente faz o broker
+    reentregar, e o ON CONFLICT ignora a cópia). Erro que não é de conexão (dado inválido) não se
+    resolve esperando: registra no log e descarta, para não travar o fluxo.
+    """
+    while True:
+        try:
+            with engine.begin() as conn:
+                conn.execute(INSERT, row)
+            return True
+        except (OperationalError, InterfaceError) as exc:
+            print(
+                f"Postgres indisponível ao gravar {row['tx_id']} ({type(exc).__name__});"
+                f" tentando de novo em {DB_RETRY_S}s",
+                flush=True,
+            )
+            time.sleep(DB_RETRY_S)
+        except SQLAlchemyError as exc:
+            print(f"Transação {row['tx_id']} descartada ({exc})", flush=True)
+            return False
 
 
 def connect_db():
@@ -134,18 +163,17 @@ def on_message(client, engine, msg):
         )
         return
     sc, is_fraud, latency = score(features)
-    with engine.begin() as conn:
-        conn.execute(
-            INSERT,
-            {
-                "tx_id": tx_id,
-                "features": json.dumps(features),
-                "label": payload.get("label"),
-                "score": sc,
-                "is_fraud": is_fraud,
-                "latency_ms": latency,
-            },
-        )
+    save(
+        engine,
+        {
+            "tx_id": tx_id,
+            "features": json.dumps(features),
+            "label": payload.get("label"),
+            "score": sc,
+            "is_fraud": is_fraud,
+            "latency_ms": latency,
+        },
+    )
 
 
 def main():

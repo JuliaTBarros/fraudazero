@@ -26,7 +26,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 API = os.getenv("API_URL", "http://localhost:8000")
 MLFLOW = os.getenv("MLFLOW_URL", "http://localhost:5001")
-AIRFLOW = os.getenv("AIRFLOW_URL", "http://localhost:8080")
+# a porta do Airflow pode vir do .env (AIRFLOW_PORT), como no docker-compose.yml
+_env = Path(__file__).resolve().parent.parent / ".env"
+_port = os.getenv("AIRFLOW_PORT") or next(
+    (
+        line.split("=", 1)[1].strip()
+        for line in (_env.read_text().splitlines() if _env.exists() else [])
+        if line.startswith("AIRFLOW_PORT=") and line.split("=", 1)[1].strip()
+    ),
+    "8080",
+)
+AIRFLOW = os.getenv("AIRFLOW_URL", f"http://localhost:{_port}")
 DASHBOARD = os.getenv("DASHBOARD_URL", "http://localhost:8501")
 MODEL, ALIAS = (
     os.getenv("MODEL_NAME", "fraudazero"),
