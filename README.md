@@ -9,10 +9,10 @@ Projeto da disciplina Aprendizado de Máquina (CESAR School, 2026.6, unidade 2a)
 | Nome e sobrenome | GitHub |
 |---|---|
 | Irvin Amilcar | [@IrvinAmilcar](https://github.com/IrvinAmilcar) |
-| Jeronimo Rossi | _TODO: @usuário_ |
+| Jeronimo Rossi | [@Jeraross](https://github.com/Jeraross) |
 | Julia Torres de Barros | [@JuliaTBarros](https://github.com/JuliaTBarros) |
-| Matheus Martins Veríssimo | _TODO: @usuário_ |
-| Vinícius José Matias Marques | _TODO: @usuário_ |
+| Matheus Martins Veríssimo | [@MatheusMV05](https://github.com/MatheusMV05?tab=overview&from=2026-12-01&to=2026-12-07) |
+| Vinícius José Matias Marques | [@vinimarques7](https://github.com/vinimarques7) |
 
 <!-- TODO(entrega): trocar os "_TODO: @usuário_" pelo link do perfil, no formato [@login](https://github.com/login). A especificação exige nome e usuário de cada integrante. -->
 
