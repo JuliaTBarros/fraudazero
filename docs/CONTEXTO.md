@@ -5,18 +5,11 @@ Cada etapa registra: o que foi feito, arquivos, decisões e justificativas, núm
 
 ## Estado atual
 
-- **Sessão 3 (03/12):** correções pós-auditoria ([docs/AUDITORIA.md](AUDITORIA.md)).
-  - Intervalo do k-fold corrigido para +0,03 a +0,12.
-  - `a8_campeao.py` lê o campeão pelo alias no Model Registry.
-  - Subscriber resiste ao Postgres fora do ar (testado: sem perda e sem reinício).
-  - `AIRFLOW_PORT` com padrão 8080.
-  - Esqueleto do relatório no template SBC oficial (compila).
-  - **A9 escrita** no `resultados.md` §8.
-- **Campeão inalterado:** Random Forest otimizada, `champion` = v6, limiar 0,468518; stream PR-AUC 0,789 [0,696; 0,872].
-- **Branch `irvin/correcoes-auditoria`** (criada a partir de `edd4741`). DAG `fraudazero_experiments`: **não será criada aqui**; existe na máquina de um colega (S3.10).
-- **Integração com o trabalho paralelo (S3.10):** prevalecem desta branch o `a8_campeao.py` pelo alias `champion` e o tratamento de erro do subscriber.
-- **Falta para a entrega** (AUDITORIA, item (a)): texto do relatório SBC, @ do GitHub e Google Sites no README, "Projeto 6" no dashboard, notebooks em HTML, métricas ao vivo de uma demo com o campeão.
-- **Irvin:** nada foi commitado. Commits desta sessão: S0 a S6 na tabela abaixo (o Irvin commita e faz o push).
+- **`main` em `dc26967`** (merge da `jera/integracao`, S4.1). Branch de trabalho: `irvin/finalizacao`. Itens "Comigo" da reauditoria **feitos** (S4.3), aguardando commit.
+- **Campeão:** Random Forest otimizada, limiar 0,468518. Nesta máquina, `champion` = **v9** (retreinada ao reativar a DAG; métricas idênticas às da v6). Teste final no stream: PR-AUC 0,789 [0,696; 0,872], recall 0,707, precisão 0,964; **a demo ao vivo reproduziu esses números exatamente** (S4.3, item 5).
+- **Falta (com o grupo):** o texto do relatório SBC e o PDF, os @ do GitHub e o Google Sites no README, o "Projeto 6", o ensaio e o vídeo de backup.
+- **Regras:** o Claude não faz commit, push, merge, rebase nem troca de branch no repositório principal sem pedido; não roda `make reset` nem `down -v` nesta máquina (o MLflow local é o único com o histórico completo).
+- **Nesta máquina:** a stack local foi recriada com o código do `main` (DAGs ativas); o clone de teste está em `origin/main` destacado. As duas stacks estão paradas (`docker compose stop`).
 
 ---
 
@@ -1005,3 +998,63 @@ Branch criada a partir de `origin/irvin/correcoes-auditoria`, com o trabalho do 
 - `reports/resultados.md`: mantidos a A9 (§8) e o intervalo "+0,03 a +0,12" (§3) desta branch; acrescentada só a §11 (reprodução). Uma troca do "±0,13" por "±0,12" foi descartada: o IC é assimétrico ([0,626; 0,873]) e o texto original é defensável.
 
 **Reprodução numa stack nova (03/12):** ver `reports/resultados.md` §11. A A9 desta branch (S3.7) não foi refeita na outra máquina: a etapa `learning_curve` da DAG ficou para depois da entrega, porque a máquina é ~3× mais lenta.
+
+---
+
+# Sessão 4 (03/12/2026) — integração no `main` e reauditoria
+
+## S4.1 — Merge da `jera/integracao` no `main`
+
+- **Situação encontrada:** o `main` (`ee7b716`) só tinha o PR #3 (`revisao/geral-entrega` até `edd4741`). O trabalho do Jeronimo e os 7 commits da `irvin/correcoes-auditoria` estavam na `origin/jera/integracao` (`3a911af`), fora do `main`.
+- **Fast-forward impossível:** o `main` tinha o commit de merge do PR #3, que a `jera/integracao` não tinha. A árvore desse commit é igual à de `edd4741`; só o histórico diverge.
+- **Coautoria:** os 6 commits do Jeronimo trazem as linhas `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` e `Claude-Session: https://claude.ai/code/session_…`. O `main` já tinha `Co-Authored-By` em 2 commits da JuliaTBarros (`226689c`, `d399159`). **Decisão do Irvin: aceitar as linhas como estão, sem reescrever o histórico.**
+- **Executado pelo Claude, com autorização explícita do Irvin só para esta operação:**
+  1. `git switch main`
+  2. `git pull --ff-only origin main` (`c9f9d50..ee7b716`)
+  3. `git merge --no-ff origin/jera/integracao -m "Merge da integração: correções da auditoria e trabalho do Jera"`, com `-c filter.nbstripout.clean=cat -c filter.nbstripout.required=false` só nesse comando, porque o filtro local marcava os notebooks 03 e 04 como modificados e o git recusava o merge. Zero conflitos.
+  4. Merge `dc26967` (pais `ee7b716` e `3a911af`), autor IrvinAmilcar, mensagem só com a linha pedida.
+  5. `git diff origin/jera/integracao main` vazio: as árvores são idênticas.
+  6. `git push origin main`: `ee7b716..dc26967`, aceito.
+  7. `git switch -c irvin/finalizacao` em `dc26967`, igual ao `origin/main`.
+- Depois disso, voltaram as regras normais (sem commit, push, merge ou rebase sem pedido).
+
+## S4.2 — Reauditoria
+
+Registrada em `docs/AUDITORIA.md`, seção "Reauditoria (03/12/2026, `main` em `dc26967`)", com o status de cada item.
+- **Resolvidos:** A9; os experimentos num clone limpo (`make experiments`); as pendências 3, 5, 6 e 8; o intervalo da inflação.
+- **Pendentes:** o texto do relatório; os @ e o Google Sites no README; o "Projeto 6"; o HTML do notebook 03 e os `.ipynb` com saída (`make notebooks`); a `cmp_08`; as métricas ao vivo; a conferência visual do dashboard.
+- **Problemas novos:** N1, a frase sobre o `mlp-smote` na §11; N2, os notebooks 03 e 04 sem normalização do `nbstripout`; N3, a stack local com contêineres antigos e a DAG pausada.
+
+## S4.3 — Itens "Comigo" da reauditoria
+
+1. **Frase da §11 (N1).** `reports/resultados.md` §11: a diferença do `mlp-smote` na reprodução (holdout 0,7168 × 0,7069) deixou de ser atribuída a "aleatoriedade não fixada". As sementes estão fixadas (`SMOTE(random_state=42)` e `MLPClassifier(random_state=42)`). A causa provável é o ambiente: Windows (`.venv`) × contêiner Linux, com outras builds das bibliotecas numéricas (BLAS com paralelismo), cujas diferenças se acumulam no treino iterativo do MLP e nas distâncias do SMOTE.
+2. **Notebooks 03 e 04 normalizados (N2).** Rodado `nbstripout` em `notebooks/03_comparacao.ipynb` e `notebooks/04_otimizacao_campeao.ipynb`. A diferença é só de formato: ids de célula renumerados (ex.: `roc_md` → `23`), sem mudança de código ou texto e sem saídas. Depois do commit, os dois param de aparecer como modificados nos clones com o filtro.
+3. **Stack local recriada.** `make up` (só `docker compose up --build -d`; nenhum volume apagado), com o código do `main` (`dc26967`). Os 8 serviços de pé, Airflow em `:8080`.
+   - A DAG `fraudazero_pipeline` foi reativada (`airflow dags unpause`), e a execução agendada de 02/12 terminou verde: `ingest` → `prepare` (nada a fazer) → `baseline` (já registrado) → `final` (retreinou porque a v6 não tinha a tag `best_params_sha`, ~12 min) → `reload_api`.
+   - **`champion` = v9** (run `2ec94442…`, experimento `campeao`), com limiar 0,468518 e tag `best_params_sha=e0d7af0ccd97`. Métricas **idênticas às da v6**: holdout 0,7601, temporal 0,8009, estratificado 0,8619, recall 0,7115, precisão 0,9487.
+   - `make verify`: 6 de 6 (API na v9, limiar 0,468518, fraude real com score 0,9333).
+   - A v9 não tem métricas `stream_*`: o teste final no stream foi executado uma vez, na v6 (S2.7), e não foi repetido.
+   - Também corrigida a instrução desatualizada do notebook 04 (`scripts/build_nb04.py` e `notebooks/04_otimizacao_campeao.ipynb`): `python scripts/a8_campeao.py random-forest-tuned random-forest` virou a forma atual (sem argumentos, ou `--run <run_id> --modelo …`).
+4. **`make notebooks`** (no contêiner do Airflow, contra o MLflow local; 107 s; 4 de 4 sem erro):
+   - `reports/notebooks/` passa a ter, para os 4 notebooks, o `.ipynb` executado (com saídas e `keep_output: true`) e o `.html`. O **HTML do 03 é novo**, e os de 01, 02 e 04 foram atualizados. Saídas: 01 = 21, 02 = 10, 03 = 16, 04 = 13. Conferido que o filtro `nbstripout` mantém todas as saídas no commit (só tira metadados de execução).
+   - **O notebook 03 usou o MLflow original:** runs `2cb773c6` (logreg), `3a625cdb` (RF), `217e8932` (`mlp-smote`) etc. Números iguais aos da §5: RF 0,8541 / 0,7741 / 0,7589 [0,619; 0,870]; logreg 0,7200 / 0,7160 / 0,7330; `mlp-smote` 0,8496 / 0,7313 / 0,7069 (o valor original, não o 0,7168 da reprodução da §11).
+   - Figuras: `cmp_08_curvas_roc.png` nova e `cmp_01` a `cmp_07` regeneradas (mesmo conteúdo, no padrão de 200 dpi do Jera). As `eda_*` e `val_*` saíram idênticas às commitadas.
+6. **Dashboard conferido com o fluxo rodando** (clone de teste com o código do `main`, `SIM_INTERVAL_S=0.05`; Playwright headless; prints em 1440 px).
+   - **As 3 abas abrem sem exceção e sem erro no console.**
+   - **Cabeçalho:** pílulas API v2, MLflow, Postgres e "Fluxo MQTT última há 0 s".
+   - **Operação ao vivo:** frase-resumo e indicadores coerentes entre si; fluxo por minuto em ~1.200 transações por minuto (20 por segundo), sem o trecho parado; histograma dos scores com o limiar 0,47; tabela das últimas suspeitas com score e "fraude confirmada".
+   - **Modelo e limiar:** o slider (0 a 1) foi a 0,07 e voltou a 0,47. A 0,07: +1 fraude barrada e +4 falsos alarmes, precisão 66,7%, recall 88,9%. A matriz de confusão e o histograma "Onde o limiar corta" se atualizam. O quadro "Modelo em produção" lê do MLflow a versão, o limiar 0,468518, holdout 0,760, temporal 0,801, recall 71,2% e precisão 94,9%, mais as métricas ao vivo da janela.
+   - **Infraestrutura:** serviços ok, limiar em uso 0,468518, 0% sem score, latência com mediana ~18 ms e p95 ~21 ms.
+   - **Ponto de dados (não é defeito de código):** o quadro "Modelo em produção" só mostra o teste no stream se a run do `champion` tiver as métricas `stream_*`. Elas existem só na run da v6 (S2.7), e o teste final não é repetido a cada retreino. Por isso, tanto na stack local (v9) quanto num clone limpo, a linha do stream não aparece. Na demo, cite os números do stream pelo `resultados.md` §7 (ver `docs/DEMO.md`). Nada foi alterado no código.
+   - **Observação:** a janela padrão (5 mil transações) cobre só ~4 minutos a 20 transações por segundo. As fraudes entram e saem da janela depressa; "20 mil" ou "50 mil" mostram mais fraudes juntas.
+5. **Métricas ao vivo** (clone de teste em `C:\dev\fraudazero-teste`, código do `main` `dc26967` via `git switch --detach origin/main`; nenhum volume apagado).
+   - **Montagem:** stack subida com `--scale simulator=0`, para o subscriber se conectar antes. A API já servia o `champion` (v2 nessa stack) com limiar 0,468518. Depois, `SIM_INTERVAL_S=0.05 docker compose up -d --no-deps simulator`: execução `1796319982`, de 14:46 a 15:34, uma volta inteira do stream a ~20 transações por segundo.
+   - **Medição:** a tabela do clone já tinha transações da auditoria (parte pontuada pelo baseline). As métricas foram calculadas só sobre `tx-1796319982-0-*`, com as mesmas fórmulas do `monitor` (script fora do repositório).
+   - **Resultado:** 56.962 transações, linhas 0 a 56.961 contínuas (nenhuma perdida), 0 sem score, 75 fraudes. **PR-AUC 0,7892, ROC-AUC 0,9737, recall 0,7067 (53 de 75), precisão 0,9636 (53 de 55), F1 0,8154; matriz 56.885 / 2 / 22 / 53. Idêntico ao teste offline da S2.7.** Latência p50 18,2 ms, p95 20,7 ms.
+   - **Comparação transação por transação** com o `stream_scores.csv` da run da v6 (`mlruns/4/04c8c420…/artifacts/`): 56.962 linhas casadas, rótulos iguais, maior diferença de score 2,2e-16.
+   - Registrado no `reports/resultados.md` §9, no lugar do `TODO`; o arquivo não tem mais nenhum `TODO`.
+7. **`docs/DEMO.md` reescrito.**
+   - **Quando subir:** 30 min antes com a stack já usada, ou 45 min a partir do zero (tempos medidos).
+   - **Roteiro na ordem do dado:** simulador → MQTT → banco → Airflow → MLflow → API → dashboard, com os comandos testados (`docker compose logs simulator`, `mosquitto_sub`, `psql`) e uma fala para cada parte.
+   - **Dashboard:** janela de 20 ou 50 mil quando houver poucas fraudes; o teste no stream é citado de memória, porque não aparece no quadro "Modelo em produção" (item 6).
+   - Atualizados os números das decisões (+0,03 a +0,12) e a linha "ao vivo = offline" (item 5). O plano B ganhou a linha da porta 8080 (`AIRFLOW_PORT`).
