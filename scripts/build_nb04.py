@@ -31,7 +31,7 @@ Continua o `03_comparacao.ipynb`. Os finalistas da A6 foram a **Random Forest** 
 2. **A8:** escolha do campeão, do limiar de decisão e o **teste final, único, no `stream.csv`**;
 3. **A9:** curva de aprendizado (overfitting, underfitting e efeito do tamanho do treino).
 
-Este notebook **não treina nada**: mostra as figuras já geradas em `reports/figs/` e lê `src/best_params.json`. Com o MLflow de pé, a seção 4 confere as métricas direto das runs. Para regenerar as figuras: `python -m src.train tune random-forest mlp-smote`, `python scripts/a8_campeao.py random-forest-tuned random-forest`, `python -m src.train final`, `python -m src.train stream_test` e `make learning-curve`.
+Este notebook **não treina nada**: mostra as figuras já geradas em `reports/figs/` e lê `src/best_params.json`. Com o MLflow de pé, a seção 4 confere as métricas direto das runs. Para regenerar as figuras: `python -m src.train tune random-forest mlp-smote`, `python scripts/a8_campeao.py` (analisa o `champion` atual; para escolher um campeão novo, `--run <run_id> --modelo random-forest`), `python -m src.train final`, `python -m src.train stream_test` e `make learning-curve`.
 """)
 code("""
 import json
