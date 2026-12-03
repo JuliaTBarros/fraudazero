@@ -64,7 +64,7 @@ m_t = val.metrics(y, scores, t)
 p_t, r_t, f1_t = m_t["precision"], m_t["recall"], m_t["f1"]
 print(f"limiar exato (máx. F1) = {t_exact:.8f}, F1 {f1_exact:.4f}")
 print(
-    f"\nlimiar (máx. F1) = {t:.6f}: precisão {p_t:.4f}, recall {r_t:.4f}, F1 {f1_t:.4f}"
+    f"\nlimiar publicado = {t:.6f}: precisão {p_t:.4f}, recall {r_t:.4f}, F1 {f1_t:.4f}"
 )
 print("limiar 0,5:", {k: round(v, 4) for k, v in val.metrics(y, scores, 0.5).items()})
 print(
@@ -72,12 +72,13 @@ print(
 )
 
 # Alternativas (para o relatório): recall mínimo com a melhor precisão possível.
+# Os limiares aqui são os exatos da curva PR (não arredondados como o publicado).
 p, r, th = precision_recall_curve(y, scores)
 for target in [0.8, 0.75, 0.7]:
     ok = np.where(r[:-1] >= target)[0]
     i = ok[np.argmax(p[ok])]
     print(
-        f"recall >= {target}: limiar {th[i]:.4f}, precisão {p[i]:.4f}, recall {r[i]:.4f}"
+        f"recall >= {target}: limiar exato {th[i]:.6f}, precisão {p[i]:.4f}, recall {r[i]:.4f}"
     )
 
 # Fig. 1: precisão, recall e F1 em função do limiar

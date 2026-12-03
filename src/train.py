@@ -1,10 +1,12 @@
-"""CLI de dados e treino. Uso: python -m src.train {ingest|prepare|baseline|compare|tune|final|stream_test}
+"""CLI de dados e treino. Uso: python -m src.train {ingest|prepare|baseline|compare|tune|final|stream_test|monitor|learning_curve|backfill_artifacts}
 
 Chamado pela DAG `fraudazero_pipeline` (venv /opt/train-venv no contêiner do Airflow).
 """
 
 import argparse
+import hashlib
 import json
+import os
 import time
 from pathlib import Path
 
@@ -26,7 +28,7 @@ from sklearn.tree import DecisionTreeClassifier
 
 from src import validation
 from src.common import config
-from src.common.schema import TARGET
+from src.common.schema import FEATURES, TARGET
 from src.features import preprocessor
 
 DATA = Path(config.DATA_DIR)
@@ -38,24 +40,61 @@ BOOTSTRAP_FRACTION = (
 )
 
 
+# FORCE_RETRAIN=1 refaz prepare/baseline/final mesmo quando nada mudou (a DAG diária pula o que já está feito).
+FORCE = os.getenv("FORCE_RETRAIN", "0") == "1"
+
+
 def ingest():
-    """Valida a base bruta. TODO: incorporar ao treino as transações rotuladas gravadas no Postgres."""
+    """Valida a base bruta antes de qualquer treino: falha cedo, com mensagem clara, se algo estiver errado.
+
+    Checa: arquivo presente, colunas do contrato (FEATURES + Class), sem nulos, rótulo só 0/1 e as duas
+    classes presentes. As transações novas (Postgres) são consumidas pela DAG `fraudazero_monitor`.
+    """
     if not RAW.exists():
         raise FileNotFoundError(
             f"Dataset não encontrado em {RAW}. Veja o README (passo 2)."
         )
-    df = pd.read_csv(RAW, usecols=[TARGET])
-    print(f"ingest: {len(df)} linhas, {int(df[TARGET].sum())} fraudes")
+    df = pd.read_csv(RAW)
+    missing = [c for c in FEATURES + [TARGET] if c not in df.columns]
+    if missing:
+        raise ValueError(f"ingest: colunas ausentes em {RAW}: {missing}")
+    nulls = int(df[FEATURES + [TARGET]].isna().sum().sum())
+    labels = set(df[TARGET].unique())
+    if nulls or not labels <= {0, 1} or len(labels) < 2:
+        raise ValueError(
+            f"ingest: base inválida ({nulls} nulos; rótulos {sorted(labels)}, esperado 0 e 1)"
+        )
+    print(
+        f"ingest: {len(df)} linhas, {int(df[TARGET].sum())} fraudes"
+        f" ({df[TARGET].mean():.4%}), {int(df.duplicated().sum())} cópias exatas, 0 nulos"
+    )
+
+
+def _atomic_csv(df, path):
+    """Grava em arquivo temporário e renomeia: o simulador nunca lê um stream.csv pela metade."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".csv.tmp")
+    df.to_csv(tmp, index=False)
+    os.replace(tmp, path)
 
 
 def prepare():
-    """Ordena por Time e separa o bootstrap dataset (treino) do fluxo simulado (stream)."""
+    """Ordena por Time e separa o bootstrap dataset (treino) do fluxo simulado (stream).
+
+    Idempotente: se train.csv e stream.csv já existem e são mais novos que a base bruta, não refaz.
+    """
+    if (
+        not FORCE
+        and TRAIN.exists()
+        and STREAM.exists()
+        and min(TRAIN.stat().st_mtime, STREAM.stat().st_mtime) > RAW.stat().st_mtime
+    ):
+        print("prepare: train.csv e stream.csv já estão atualizados; nada a fazer")
+        return
     df = pd.read_csv(RAW).sort_values("Time").reset_index(drop=True)
     cut = int(len(df) * BOOTSTRAP_FRACTION)
-    TRAIN.parent.mkdir(parents=True, exist_ok=True)
-    STREAM.parent.mkdir(parents=True, exist_ok=True)
-    df.iloc[:cut].to_csv(TRAIN, index=False)
-    df.iloc[cut:].to_csv(STREAM, index=False)
+    _atomic_csv(df.iloc[:cut], TRAIN)
+    _atomic_csv(df.iloc[cut:], STREAM)
     print(f"prepare: treino={cut} linhas, stream={len(df) - cut} linhas")
 
 
@@ -70,8 +109,9 @@ def evaluate_and_log(
     - `train_*`: as mesmas no desenvolvimento (comparar com as de validação = diagnóstico de overfitting)
     - `cv_valid_*_mean/std` e `cv_train_*_mean/std`: stratified 5-fold SÓ no desenvolvimento
     - `fit_seconds` (treino no desenvolvimento), `predict_seconds` (pontuar o holdout) e `predict_ms_per_1k`
-    Artefatos: matriz de confusão e curva PR (holdout), `cv_folds.csv`, `holdout_scores.csv`
-    e o modelo treinado em todo o train.csv (desenvolvimento + holdout).
+    Artefatos: matriz de confusão, curva PR e curva ROC (holdout), importância das variáveis
+    (`feature_importance.png/.csv`, quando o modelo expõe), `cv_folds.csv`, `cv_temporal_folds.csv`,
+    `holdout_scores.csv` e o modelo treinado em todo o train.csv (desenvolvimento + holdout).
     Use o mesmo `experiment` para todos os modelos de uma comparação (ex.: "comparacao").
     """
     X, y = validation.load_train()
@@ -114,8 +154,24 @@ def evaluate_and_log(
                 validation.plot_confusion(y_valid, scores, threshold),
             ),
             ("pr_curve.png", validation.plot_pr_curve(y_valid, scores, name=run_name)),
+            (
+                "roc_curve.png",
+                validation.plot_roc_curve(y_valid, scores, name=run_name),
+            ),
         ]:
             mlflow.log_figure(fig, name)
+            plt.close(fig)
+        importance = validation.feature_importance(final)
+        if (
+            importance is not None
+        ):  # árvores, RF, AdaBoost e logística (KNN e MLP não expõem)
+            mlflow.log_text(
+                importance.rename("importance").to_csv(), "feature_importance.csv"
+            )
+            fig = validation.plot_feature_importance(
+                importance, f"Importância das variáveis: {run_name}"
+            )
+            mlflow.log_figure(fig, "feature_importance.png")
             plt.close(fig)
         info = mlflow.sklearn.log_model(
             final,
@@ -183,7 +239,21 @@ def baseline_model():
 
 
 def baseline():
-    """Baseline registrado no MLflow. Vira `champion` só se ainda não houver um campeão."""
+    """Baseline registrado no MLflow. Vira `champion` só se ainda não houver um campeão.
+
+    A DAG é diária: se o baseline já foi registrado e já existe um `champion`, não retreina
+    (a regressão logística é determinística; refazer só criaria versões repetidas no registro).
+    """
+    mlflow.set_tracking_uri(config.MLFLOW_TRACKING_URI)
+    if not FORCE and _has_champion():
+        done = mlflow.search_runs(
+            experiment_names=["baseline"],
+            filter_string="attributes.run_name = 'logreg-baseline' AND attributes.status = 'FINISHED'",
+            max_results=1,
+        )
+        if len(done):
+            print(f"baseline já registrado (run {done.run_id.iloc[0]}); nada a fazer")
+            return
     result = evaluate_and_log(
         baseline_model(),
         run_name="logreg-baseline",
@@ -197,6 +267,14 @@ def baseline():
         register=True,
     )
     _set_champion_if_missing(result["info"].registered_model_version)
+
+
+def _has_champion():
+    try:
+        MlflowClient().get_model_version_by_alias(config.MODEL_NAME, config.MODEL_ALIAS)
+        return True
+    except MlflowException:
+        return False
 
 
 def _set_champion_if_missing(version):
@@ -579,13 +657,15 @@ def tune(*names, n_trials=TUNE_TRIALS):
 
         strategy, best = max(studies.items(), key=lambda kv: kv[1].best_value)
         params = SPACES[name](optuna.trial.FixedTrial(best.best_params))
-        evaluate_and_log(
+        tuned = evaluate_and_log(
             build_model(name, params),
             run_name=f"{name}-tuned",
             params={"model": name, "strategy": strategy}
             | {k: str(v) for k, v in params.items()},
             experiment="otimizacao",
         )
+        with mlflow.start_run(run_id=tuned["info"].run_id):
+            _log_tuning_figures(name)
         saved = json.loads(BEST_PARAMS.read_text()) if BEST_PARAMS.exists() else {}
         saved.setdefault("models", {})[name] = {
             "params": params,
@@ -597,6 +677,64 @@ def tune(*names, n_trials=TUNE_TRIALS):
         BEST_PARAMS.write_text(json.dumps(saved, indent=2) + "\n")
 
 
+def _log_tuning_figures(name):
+    """Na run ativa: histórico da busca e importância dos hiperparâmetros (reports/figs/opt_*)."""
+    for kind in ("historico", "importancia"):
+        path = FIGS / f"opt_{name}_{kind}.png"
+        if path.exists():
+            mlflow.log_artifact(str(path), artifact_path="tuning")
+
+
+def backfill_artifacts():
+    """Completa runs ANTIGAS com os artefatos visuais novos, sem retreinar nada.
+
+    Para cada run com `holdout_scores.csv` em baseline/comparacao/otimizacao/campeao: grava a curva ROC
+    (a partir dos scores já salvos) e a importância das variáveis (a partir do modelo já salvo), se ainda
+    não existirem. Nas runs `*-tuned`, anexa as figuras da otimização. Rodar uma vez: `make mlflow-artifacts`.
+    """
+    mlflow.set_tracking_uri(config.MLFLOW_TRACKING_URI)
+    client = MlflowClient()
+    runs = mlflow.search_runs(
+        experiment_names=["baseline", "comparacao", "otimizacao", "campeao"]
+    )
+    for _, run in runs.iterrows():
+        run_id, run_name = run.run_id, run["tags.mlflow.runName"]
+        files = {a.path for a in client.list_artifacts(run_id)}
+        if "holdout_scores.csv" not in files:
+            continue  # runs de estudo/trials da otimização: sem modelo nem scores
+        added = []
+        with mlflow.start_run(run_id=run_id):
+            if "roc_curve.png" not in files:
+                s = pd.read_csv(
+                    mlflow.artifacts.download_artifacts(
+                        run_id=run_id, artifact_path="holdout_scores.csv"
+                    )
+                )
+                fig = validation.plot_roc_curve(s["y"], s["score"], name=run_name)
+                mlflow.log_figure(fig, "roc_curve.png")
+                plt.close(fig)
+                added.append("roc_curve.png")
+            if "feature_importance.png" not in files and "model" in files:
+                importance = validation.feature_importance(
+                    mlflow.sklearn.load_model(f"runs:/{run_id}/model")
+                )
+                if importance is not None:
+                    mlflow.log_text(
+                        importance.rename("importance").to_csv(),
+                        "feature_importance.csv",
+                    )
+                    fig = validation.plot_feature_importance(
+                        importance, f"Importância das variáveis: {run_name}"
+                    )
+                    mlflow.log_figure(fig, "feature_importance.png")
+                    plt.close(fig)
+                    added.append("feature_importance.png")
+            if run_name.endswith("-tuned") and "tuning" not in files:
+                _log_tuning_figures(run_name.removesuffix("-tuned"))
+                added.append("tuning/")
+        print(f"{run_name} ({run_id[:8]}): {', '.join(added) or 'já completo'}")
+
+
 def final():
     """A8/B6: retreina o campeão de src/best_params.json em todo o train.csv, registra e move o `champion`.
 
@@ -606,6 +744,22 @@ def final():
     cfg = json.loads(BEST_PARAMS.read_text())
     name, threshold = cfg["champion"], cfg["threshold"]
     params = cfg["models"].get(name, {}).get("params", {})
+    config_sha = hashlib.sha256(
+        BEST_PARAMS.read_bytes().replace(b"\r\n", b"\n")
+    ).hexdigest()[:12]
+    mlflow.set_tracking_uri(config.MLFLOW_TRACKING_URI)
+    client = MlflowClient()
+    try:  # a DAG é diária: só retreina (~12 min) se best_params.json mudou desde o último campeão
+        current = client.get_model_version_by_alias(
+            config.MODEL_NAME, config.MODEL_ALIAS
+        )
+        if not FORCE and current.tags.get("best_params_sha") == config_sha:
+            print(
+                f"champion v{current.version} já reflete best_params.json ({config_sha}); nada a fazer"
+            )
+            return
+    except MlflowException:
+        pass  # ainda não há champion
     result = evaluate_and_log(
         build_model(name, params),
         run_name=f"{name}-champion",
@@ -615,9 +769,11 @@ def final():
         threshold=threshold,
     )
     version = result["info"].registered_model_version
-    client = MlflowClient()
     client.set_model_version_tag(
         config.MODEL_NAME, version, "threshold", str(threshold)
+    )
+    client.set_model_version_tag(
+        config.MODEL_NAME, version, "best_params_sha", config_sha
     )
     client.set_registered_model_alias(config.MODEL_NAME, config.MODEL_ALIAS, version)
     print(
@@ -667,6 +823,163 @@ def stream_test():
     print("stream (limiar 0,5):", at_05)
 
 
+LEARNING_FRACTIONS = (0.1, 0.2, 0.4, 0.6, 0.8, 1.0)
+
+
+def learning_curve():
+    """A9: curva de aprendizado do campeão (RF otimizada) e do baseline (regressão logística).
+
+    Validação fixa = holdout temporal. Treino = os `f` mais RECENTES do desenvolvimento, para que a
+    distância no tempo até o holdout seja a mesma em todos os tamanhos (só a quantidade de dados muda).
+    Para cada tamanho: PR-AUC no próprio treino (in-sample) e no holdout, com IC 95% por bootstrap.
+    Diagnóstico: treino muito acima da validação = overfitting; os dois baixos e juntos = underfitting;
+    validação ainda subindo no fim = mais dados ajudariam. Não escolhe nada (só diagnóstico).
+    Saídas: reports/figs/a9_curva_aprendizado.{png,csv} e uma run no experimento `diagnostico`.
+    """
+    cfg = json.loads(BEST_PARAMS.read_text())
+    champion = cfg["champion"]
+    models = {
+        f"{champion} (campeão)": build_model(
+            champion, cfg["models"].get(champion, {}).get("params", {})
+        ),
+        "logreg (baseline)": baseline_model(),
+    }
+    X, y = validation.load_train()
+    X_dev, y_dev, X_hold, y_hold = validation.split_dev_holdout(X, y)
+    rows = []
+    for name, model in models.items():
+        for frac in LEARNING_FRACTIONS:
+            start = len(X_dev) - int(len(X_dev) * frac)
+            X_tr, y_tr = X_dev.iloc[start:], y_dev.iloc[start:]
+            t0 = time.perf_counter()
+            fitted = clone(model).fit(X_tr, y_tr)
+            fit_s = time.perf_counter() - t0
+            scores = fitted.predict_proba(X_hold)[:, 1]
+            train_pr = validation.metrics(y_tr, fitted.predict_proba(X_tr)[:, 1])[
+                "pr_auc"
+            ]
+            valid = validation.metrics(y_hold, scores)
+            lo, hi, _ = validation.bootstrap_ci(y_hold, scores)
+            rows.append(
+                {
+                    "model": name,
+                    "fraction": frac,
+                    "n_train": len(X_tr),
+                    "n_fraud_train": int(y_tr.sum()),
+                    "train_pr_auc": train_pr,
+                    "valid_pr_auc": valid["pr_auc"],
+                    "valid_pr_auc_ci_low": lo,
+                    "valid_pr_auc_ci_high": hi,
+                    "valid_roc_auc": valid["roc_auc"],
+                    "fit_seconds": fit_s,
+                }
+            )
+            print(
+                f"{name} {frac:.0%}: n={len(X_tr)} ({int(y_tr.sum())} fraudes)"
+                f" treino={train_pr:.4f} holdout={valid['pr_auc']:.4f} [{lo:.3f}; {hi:.3f}]"
+                f" ({fit_s:.0f} s)",
+                flush=True,
+            )
+    curve = pd.DataFrame(rows)
+
+    fig, axes = plt.subplots(1, len(models), figsize=(11, 3.8), sharey=True)
+    for ax, (name, g) in zip(axes, curve.groupby("model", sort=False)):
+        ax.plot(
+            g.n_train, g.train_pr_auc, "o-", color="#2a78d6", label="Treino (in-sample)"
+        )
+        ax.plot(
+            g.n_train, g.valid_pr_auc, "o-", color="#eb6834", label="Holdout temporal"
+        )
+        ax.fill_between(
+            g.n_train,
+            g.valid_pr_auc_ci_low,
+            g.valid_pr_auc_ci_high,
+            color="#eb6834",
+            alpha=0.15,
+            linewidth=0,
+            label="IC 95% (holdout)",
+        )
+        ax.set_title(name)
+        ax.set_xlabel("Linhas de treino (mais recentes do desenvolvimento)")
+        ax.set_ylim(0, 1.02)
+    axes[0].set_ylabel("PR-AUC")
+    axes[0].legend(frameon=False, loc="lower right")
+    fig.suptitle("Curva de aprendizado")
+    fig.tight_layout()
+
+    FIGS.mkdir(parents=True, exist_ok=True)
+    fig.savefig(FIGS / "a9_curva_aprendizado.png", dpi=150)
+    curve.to_csv(FIGS / "a9_curva_aprendizado.csv", index=False)
+    mlflow.set_tracking_uri(config.MLFLOW_TRACKING_URI)
+    mlflow.set_experiment("diagnostico")
+    with mlflow.start_run(run_name="curva-aprendizado"):
+        mlflow.log_params(
+            {
+                "champion": champion,
+                "fractions": ",".join(map(str, LEARNING_FRACTIONS)),
+                "train_window": "fração mais recente do desenvolvimento",
+                "validation": "holdout-temporal-20",
+            }
+        )
+        mlflow.log_figure(fig, "curva_aprendizado.png")
+        mlflow.log_text(curve.to_csv(index=False), "curva_aprendizado.csv")
+    plt.close(fig)
+    print(curve.round(4).to_string(index=False))
+
+
+def monitor():
+    """Monitoramento: métricas do modelo nas transações já pontuadas pela API e gravadas no Postgres.
+
+    Consome os dados novos que chegaram pelo MQTT (tabela `transactions`) e registra uma run no
+    experimento `monitoramento` (PR-AUC, recall, precisão e F1 ao vivo, taxa de falhas de pontuação,
+    latência). O `label` é usado só para medir, nunca como entrada do modelo.
+    """
+    from sqlalchemy import create_engine
+    from sqlalchemy.exc import SQLAlchemyError
+
+    try:
+        df = pd.read_sql(
+            "SELECT tx_id, received_at, label, score, is_fraud, latency_ms FROM transactions",
+            create_engine(config.DATABASE_URL),
+        )
+    except SQLAlchemyError as exc:  # tabela ainda não criada pelo subscriber
+        print(
+            f"monitor: tabela transactions indisponível ({exc.__class__.__name__}); nada a registrar"
+        )
+        return
+    scored = df.dropna(subset=["score", "label"])
+    print(f"monitor: {len(df)} transações, {len(scored)} pontuadas")
+    if scored.empty or scored["label"].nunique() < 2:
+        print(
+            "monitor: ainda não há transações pontuadas das duas classes; nada a registrar"
+        )
+        return
+    y, scores = scored["label"].astype(int), scored["score"]
+    pred = scored["is_fraud"].astype(bool)
+    live = validation.metrics(y, scores) | {
+        # métricas no limiar que a API realmente aplicou (coluna is_fraud)
+        "recall": float((pred & (y == 1)).sum() / max((y == 1).sum(), 1)),
+        "precision": float((pred & (y == 1)).sum() / max(pred.sum(), 1)),
+    }
+    live["f1"] = (
+        2 * live["precision"] * live["recall"] / (live["precision"] + live["recall"])
+        if live["precision"] + live["recall"]
+        else 0.0
+    )
+    mlflow.set_tracking_uri(config.MLFLOW_TRACKING_URI)
+    mlflow.set_experiment("monitoramento")
+    with mlflow.start_run(run_name="ao-vivo"):
+        mlflow.log_params(
+            {"n_rows": len(df), "n_scored": len(scored), "n_fraud": int(y.sum())}
+        )
+        mlflow.log_metrics({f"live_{k}": v for k, v in live.items()})
+        mlflow.log_metric("score_failure_rate", 1 - len(scored) / len(df))
+        if df["latency_ms"].notna().any():
+            mlflow.log_metric("latency_ms_p50", float(df["latency_ms"].median()))
+            mlflow.log_metric("latency_ms_p95", float(df["latency_ms"].quantile(0.95)))
+    print("monitor:", {k: round(v, 4) for k, v in live.items()})
+
+
 COMMANDS = {
     "ingest": ingest,
     "prepare": prepare,
@@ -676,6 +989,9 @@ COMMANDS = {
     "tune": tune,
     "final": final,
     "stream_test": stream_test,
+    "monitor": monitor,
+    "learning_curve": learning_curve,
+    "backfill_artifacts": backfill_artifacts,
 }
 
 if __name__ == "__main__":

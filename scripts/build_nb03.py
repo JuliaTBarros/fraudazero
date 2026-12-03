@@ -297,6 +297,34 @@ fig.savefig(FIGS / "cmp_03_curvas_pr.png")
 )
 md("fig3")
 
+md("roc_md", "### Curvas ROC no holdout (referência)")
+code(
+    """
+from sklearn.metrics import roc_auc_score, roc_curve
+
+fig, axes = plt.subplots(1, 2, figsize=(11, 4.4))
+for fam, n in best.items():
+    y_, s_ = scores[n]["y"], scores[n]["score"]
+    fpr, tpr, _ = roc_curve(y_, s_)
+    label = f"{FAMILY[fam]} ({n}) — ROC-AUC {roc_auc_score(y_, s_):.3f}"
+    for ax in axes:
+        ax.plot(fpr, tpr, color=COLOR[fam], lw=2, label=label)
+axes[0].plot([0, 1], [0, 1], color="#52514e", ls="--", lw=1, label="Aleatório")
+axes[1].set_xscale("log")
+axes[1].set_xlim(1e-5, 1)
+axes[0].set_title("Curvas ROC no holdout temporal")
+axes[1].set_title("Mesmas curvas, taxa de falsos positivos em escala log")
+for ax in axes:
+    ax.set_xlabel("Taxa de falsos positivos")
+    ax.set_ylim(0, 1.02)
+axes[0].set_ylabel("Recall (fraude)")
+axes[0].legend(frameon=False, fontsize=7.5, loc="lower right")
+fig.tight_layout()
+fig.savefig(FIGS / "cmp_08_curvas_roc.png")
+"""
+)
+md("roc")
+
 md("fig4_md", "## 7. Matrizes de confusão no holdout (limiar 0,5)")
 code(
     """
