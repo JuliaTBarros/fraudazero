@@ -10,6 +10,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
 
 from src.common import config
+from src.common.schema import FEATURES
 
 DDL = """
 CREATE TABLE IF NOT EXISTS transactions (
@@ -161,6 +162,13 @@ def on_message(client, engine, msg):
         print(
             f"Mensagem inválida descartada ({exc}): {msg.payload[:200]!r}", flush=True
         )
+        return
+    # Sem todas as features numéricas a API responde 422 e a linha ficaria sem score para sempre,
+    # travando o rescore_loop (que para na primeira falha). Descarta já na entrada.
+    if not isinstance(features, dict) or any(
+        not isinstance(features.get(f), (int, float)) for f in FEATURES
+    ):
+        print(f"Mensagem sem as features do contrato descartada: {tx_id}", flush=True)
         return
     sc, is_fraud, latency = score(features)
     save(
