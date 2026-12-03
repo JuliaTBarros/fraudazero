@@ -985,3 +985,23 @@ Existe trabalho de outro integrante, **ainda não publicado**, feito em paralelo
 - **Notebooks com saídas × `nbstripout`:** este clone tem o filtro ativo (`.git/info/attributes`); notebooks commitados com saída aparecem sempre como modificados, e um `git add` neles remove as saídas. Combinar no grupo se os `.ipynb` ficam com ou sem saída (o `CLAUDE.md` pede sem saída; os HTML em `reports/notebooks/` cumprem o papel de "notebook com saídas").
 - **`docker-compose.yml`:** esta branch mudou só a porta do Airflow (`${AIRFLOW_PORT:-8080}`); a persistência do Mosquitto deve mexer no serviço `mosquitto` e em `docker/mosquitto/mosquitto.conf`, o que tende a não conflitar.
 - **`reports/resultados.md` e `docs/CONTEXTO.md`:** esta branch escreveu a A9 (§8) e corrigiu o intervalo do k-fold (§3). Se o colega também mexer nesses arquivos, conferir esses trechos.
+
+## S3.11 — Integração com o trabalho paralelo (branch `jera/integracao`)
+
+Branch criada a partir de `origin/irvin/correcoes-auditoria`, com o trabalho do Jeronimo reaplicado por cima (backup local antes da integração: branch `backup/jera-local-1`, sem push).
+
+**Entrou do trabalho do Jeronimo:**
+- DAG manual `fraudazero_experiments` e `make experiments` (A6, A7, teste no stream, A9 e exportação dos notebooks; a S3.8 fica superada). O `tune` não regrava o `best_params.json` se o modelo já estiver lá; só informa se a busca reproduziu os parâmetros.
+- `python -m src.train notebooks` / `make notebooks`: grava em `reports/notebooks/` o `.ipynb` executado com `keep_output: true` (o `nbstripout` respeita e mantém as saídas) e o `.html`. Os de `notebooks/` continuam sem saída.
+- Persistência do Mosquitto (`persistence true`, volume `mosquitto-data`): resolve o limite registrado no fim da S3.3 (fila e reinício do broker).
+- Dashboard: os gráficos de fluxo e latência mostram só o trecho contínuo mais recente (antes, com a stack desligada por horas, viravam uma linha no zero) e marcas inteiras no eixo de alertas.
+- Figuras em 200 dpi sem cortes (`savefig.bbox="tight"`, `pad_inches`), `docs/site_assets/` (prints e blocos HTML do Google Sites), curva PR do stream rotulada `champion` (sem número de versão).
+
+**Conflitos e como foram resolvidos:**
+- `scripts/a8_campeao.py` e `src/best_params.json`: versão desta branch (alias `champion`, S3.2). A troca de `champion_source_run` para o nome da run foi descartada (mudaria o hash e retreinaria o campeão).
+- `subscriber/main.py`: versão desta branch (S3.3); sem conflito.
+- `AIRFLOW_PORT`: uma implementação só, a da S3.4 (`${AIRFLOW_PORT:-8080}` no compose e `AIRFLOW_PORT=8080` no `.env.example`). O `scripts/verify_e2e.py` lê a variável do ambiente e, se ela não existir, do `.env` local.
+- `README.md`: texto da S3.4 em "Problemas comuns" + a seção "Reproduzir os experimentos do relatório".
+- `reports/resultados.md`: mantidos a A9 (§8) e o intervalo "+0,03 a +0,12" (§3) desta branch; acrescentada só a §11 (reprodução). Uma troca do "±0,13" por "±0,12" foi descartada: o IC é assimétrico ([0,626; 0,873]) e o texto original é defensável.
+
+**Reprodução numa stack nova (03/12):** ver `reports/resultados.md` §11. A A9 desta branch (S3.7) não foi refeita na outra máquina: a etapa `learning_curve` da DAG ficou para depois da entrega, porque a máquina é ~3× mais lenta.

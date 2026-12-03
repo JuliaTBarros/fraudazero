@@ -95,7 +95,7 @@ Origem: CONTEXTO S2.6; `src/best_params.json`; figuras `opt_random-forest_histor
 
 ## 7. Campeão, limiar e teste final (A8)
 
-**Campeão: Random Forest otimizada.** Critério: maior PR-AUC no holdout (0,7601 [0,626; 0,873]) e no temporal (0,8009 ± 0,1048), com as três estimativas apontando o mesmo modelo. Treino final em todo o `train.csv` (227.005 linhas): experimento `campeao`, run `random-forest-champion` (`04c8c42009eb4a08b260d7936b09fc4f`), modelo `fraudazero` versão 6, alias `champion`.
+**Campeão: Random Forest otimizada.** Critério: maior PR-AUC no holdout (0,7601 [0,626; 0,873]) e no temporal (0,8009 ± 0,1048), com as três estimativas apontando o mesmo modelo. Treino final em todo o `train.csv` (227.005 linhas): experimento `campeao`, run `random-forest-champion`, modelo `fraudazero` com o alias `champion` (o número da versão muda a cada stack recriada do zero; cite sempre o alias).
 
 **Limiar: 0,468518**, o que maximiza o F1 da classe fraude no holdout (scores do modelo treinado só no desenvolvimento). Gravado como tag `threshold` da versão do modelo; a API o usa por padrão.
 
@@ -168,3 +168,12 @@ Origem: `python -m src.train learning_curve` (03/12/2026), experimento `diagnost
 - 10 a 14 das 52 fraudes do holdout recebem score < 0,1 em todos os modelos: o recall com precisão útil tem teto de ~75–80% nesta base.
 - Base anonimizada por PCA e com só ~48 h: pouca interpretação das variáveis e nenhuma sazonalidade além do ciclo diário.
 - O rótulo do stream só existe porque a base é histórica; num sistema real ele chegaria com atraso (chargeback). Por isso o stream é usado só para monitorar e para o teste final, nunca para treinar.
+
+## 11. Reprodução num clone limpo (`make experiments`)
+
+DAG `fraudazero_experiments`, disparada numa stack recriada do zero (outra máquina, MLflow vazio, 03/12/2026). Serve para mostrar que os números acima saem do código, não de um MLflow específico.
+
+- **A6 (`compare`, 48 min):** 8 das 9 runs reproduziram exatamente a tabela da §5 (estratificado, temporal, holdout com IC, recall, precisão e F1). A exceção é `mlp-smote`: holdout 0,7168 [0,578; 0,828] (documentado: 0,7069), estratificado 0,8522 ± 0,0129 (0,8496 ± 0,0118), temporal 0,7314 (0,7313). A causa provável é aleatoriedade não fixada na combinação MLP + SMOTE. Nada muda nas conclusões: a RF continua em 1º, e o `mlp-smote` passaria do 5º para o 4º lugar no holdout, ainda dentro do IC dos outros.
+- **A7 (`tune`, Random Forest com Optuna TPE, 2 h 33 min nesta máquina):** mesmo resultado da §6, padrão 0,7741 → melhor 0,8009 no trial 22, com os mesmos hiperparâmetros do `src/best_params.json`.
+- **Campeão servido pela API:** holdout 0,7601 [0,626; 0,873] e baseline 0,7330 [0,601; 0,839], iguais à §7 e à §4; a primeira fraude do stream recebe score 0,93329, o mesmo da §9.
+- O número da versão do modelo muda a cada stack recriada (aqui o campeão é a versão 2): por isso o relatório cita sempre o alias `champion`.
