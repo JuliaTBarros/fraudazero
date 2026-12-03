@@ -1,13 +1,21 @@
 """A8: tabela de candidatos (A6 + A7), limiar do campeão na curva PR do holdout e figuras.
 
-Uso: python scripts/a8_campeao.py                 -> só a tabela de candidatos (holdout, IC, temporal)
-     python scripts/a8_campeao.py <run> <modelo>  -> limiar da run <run> e grava src/best_params.json
-        ex.: python scripts/a8_campeao.py random-forest-tuned random-forest
+Uso:
+  python scripts/a8_campeao.py
+      Campeão ATUAL: acha a versão do modelo pelo alias `champion` no Model Registry e lê o
+      holdout_scores.csv da run de origem dessa versão. Só analisa (tabela, limiar, figuras);
+      não grava src/best_params.json. Funciona em qualquer máquina e sempre aponta para o campeão real.
+  python scripts/a8_campeao.py --run <run_id> --modelo <nome>
+      Escolha de um campeão NOVO, antes do `final`: limiar da run indicada pelo id (nunca pelo nome,
+      que se repete se o `tune` rodar de novo) e grava `champion` e `threshold` em src/best_params.json.
+      ex.: python scripts/a8_campeao.py --run 16177e0b55194868bd4fedac2694754f --modelo random-forest
 
 Critério do limiar: o que maximiza o F1 da classe fraude no holdout (validation.choose_threshold).
+O holdout_scores.csv de qualquer run vem do modelo treinado só no desenvolvimento (CONTEXTO, S2.8).
 Não toca no stream.csv (isso é `python -m src.train stream_test`, uma única vez, depois do `final`).
 """
 
+import argparse
 import json
 import os
 import sys
@@ -17,12 +25,14 @@ import matplotlib.pyplot as plt
 import mlflow
 import numpy as np
 import pandas as pd
+from mlflow.tracking import MlflowClient
 from sklearn.metrics import precision_recall_curve
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.environ["MLFLOW_ENABLE_ARTIFACTS_PROGRESS_BAR"] = "false"
 from src import validation as val
+from src.common import config
 
 mlflow.set_tracking_uri(os.environ.get("MLFLOW_TRACKING_URI", "http://localhost:5001"))
 FIGS = ROOT / "reports" / "figs"
@@ -46,11 +56,27 @@ table = pd.DataFrame(
     }
 ).sort_values("holdout", ascending=False)
 print(table.round(4).to_string())
-if len(sys.argv) < 3:
-    sys.exit(0)
 
-run_name, model_name = sys.argv[1], sys.argv[2]
-run_id = runs.loc[run_name, "run_id"]
+parser = argparse.ArgumentParser(description="Limiar do campeão (A8)")
+parser.add_argument(
+    "--run", help="run_id de um candidato novo (grava src/best_params.json)"
+)
+parser.add_argument("--modelo", help="nome do modelo em candidate_models (com --run)")
+args = parser.parse_args()
+if bool(args.run) != bool(args.modelo):
+    parser.error("--run e --modelo vão juntos")
+
+client = MlflowClient()
+if args.run:
+    run_id, model_name = args.run, args.modelo
+    origin = f"run {run_id[:8]} (indicada)"
+else:
+    mv = client.get_model_version_by_alias(config.MODEL_NAME, config.MODEL_ALIAS)
+    run_id = mv.run_id
+    model_name = client.get_run(run_id).data.params.get("model", "?")
+    origin = f"{config.MODEL_NAME}@{config.MODEL_ALIAS} = v{mv.version}"
+run_name = client.get_run(run_id).info.run_name
+print(f"\ncampeão analisado: {origin}, run {run_name} ({run_id})")
 s = pd.read_csv(
     mlflow.artifacts.download_artifacts(
         run_id=run_id, artifact_path="holdout_scores.csv"
@@ -150,6 +176,11 @@ fig.suptitle(
 fig.tight_layout()
 fig.savefig(FIGS / "a8_02_confusao_antes_depois.png")
 
+if not args.run:
+    print("\n(análise do campeão atual: src/best_params.json não foi alterado)")
+    sys.exit(0)
+
+# Só na escolha de um campeão novo: o `final` retreina quando este arquivo muda (hash na versão).
 cfg = json.loads(BEST.read_text()) if BEST.exists() else {"models": {}}
 cfg["champion"] = model_name
 cfg["threshold"] = t

@@ -1,2 +1,6 @@
 # Makefile sempre com LF: o make (WSL/Linux/macOS) quebra com CRLF nas linhas continuadas com \.
 Makefile text eol=lf
+
+# Template SBC oficial: guardar byte a byte (sem conversão de fim de linha)
+reports/relatorio/sbc-template.sty -text
+reports/relatorio/sbc.bst -text

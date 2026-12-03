@@ -268,6 +268,7 @@ for ax, cv_folds, title in [(axes[0], folds, "5-fold estratificado"), (axes[1], 
 axes[0].set_ylabel("PR-AUC de validação")
 axes[0].legend(frameon=False, fontsize=8, ncol=6, loc="upper left", bbox_to_anchor=(0.0, -0.18))
 fig.suptitle("PR-AUC por fold (melhor variante de cada família)")
+fig.tight_layout()  # separa o título geral dos títulos dos painéis
 fig.savefig(FIGS / "cmp_02_folds.png")
 
 ranks = pd.DataFrame({n: tfolds[n]["valid_pr_auc"].values for n in names}).rank(axis=1, ascending=False)
