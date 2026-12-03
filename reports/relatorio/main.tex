@@ -1,0 +1,48 @@
+% Relatório do FraudaZero no template SBC oficial (sbc-template.sty e sbc.bst sem alterações).
+% Cabeçalho igual ao do sbc-template.tex do pacote da SBC, com uma diferença: o exemplo oficial
+% declara inputenc duas vezes (utf8 e latin1); aqui fica só utf8, porque os .tex estão em UTF-8.
+% Compilar nesta pasta: pdflatex main && bibtex main && pdflatex main && pdflatex main
+% (ou latexmk -pdf main). O PDF final vai para reports/ (ver reports/README.md).
+
+\documentclass[12pt]{article}
+
+\usepackage{sbc-template}
+\usepackage{graphicx,url}
+\usepackage[utf8]{inputenc}
+\usepackage[brazil]{babel}
+
+\sloppy
+
+\title{FraudaZero}
+
+\author{Irvin Amilcar\inst{1}, Jeronimo Rossi\inst{1}, Julia Torres de Barros\inst{1},
+  Matheus Martins Veríssimo\inst{1}, Vinícius José Matias Marques\inst{1}}
+
+\address{CESAR School -- Recife, PE -- Brasil}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+  % TODO: abstract (até 10 linhas, na primeira página)
+\end{abstract}
+
+\begin{resumo}
+  % TODO: resumo (até 10 linhas, na primeira página)
+\end{resumo}
+
+\input{secoes/01_introducao}
+\input{secoes/02_dados_eda}
+\input{secoes/03_validacao}
+\input{secoes/04_modelagem}
+\input{secoes/05_arquitetura}
+\input{secoes/06_limitacoes}
+\input{secoes/07_conclusao}
+
+% Referências: descomente as duas linhas abaixo quando houver a primeira \cite{...}.
+% Com o referencias.bib vazio, o BibTeX gera uma lista sem itens e o LaTeX acusa erro.
+% \bibliographystyle{sbc}
+% \bibliography{referencias}
+
+\end{document}

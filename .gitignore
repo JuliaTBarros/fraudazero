@@ -40,3 +40,14 @@ reports/*.synctex.gz
 
 # Estudos do Optuna (A7), retomáveis; gerados localmente
 data/optuna.db
+
+# Auxiliares do LaTeX (relatório em reports/relatorio/)
+*.aux
+*.log
+*.bbl
+*.blg
+*.out
+*.synctex.gz
+*.fdb_latexmk
+*.fls
+*.toc
