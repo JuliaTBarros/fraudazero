@@ -215,3 +215,71 @@ Legenda: ✅ completo · ⚠️ parcial · ❌ ausente
   - **DAG pausada:** antes de subir o scheduler, **a DAG `fraudazero_pipeline` foi pausada** (`airflow dags pause`). O Airflow original lê `dags/` e `src/` ao vivo da pasta, que está nesta branch. Sem a pausa, a DAG atrasada rodaria o `final` novo e moveria o `champion` da versão 6. Para reativar: `docker exec fraudazero-airflow-1 airflow dags unpause fraudazero_pipeline`.
   - **Monitoramento:** a DAG nova `fraudazero_monitor` não existia no banco do Airflow original, foi criada ativa e rodou uma vez. Isso criou o experimento `monitoramento` (1 run) no MLflow original. Não mexe no registro de modelos.
 - Notebooks executados para o teste: as saídas ficaram fora do repositório (pasta temporária da sessão). Figuras geradas na execução foram gravadas no clone, não no repositório original.
+
+---
+
+## Reauditoria (03/12/2026, `main` em `dc26967`)
+
+Depois do merge da `jera/integracao` no `main` (S4.1 do CONTEXTO). Base: o que entrou desde `edd4741`, mais as checagens do CI nesta branch (ruff format: 41 arquivos ok; `docker compose config` ok; pytest: 12 passed e 2 skipped, os de smoke).
+
+### O que entrou no `main` desde `edd4741`
+
+13 commits: 7 de IrvinAmilcar e 6 de Jeronimo Rossi. São 63 arquivos, +19.928 / −135 linhas, a maior parte dos HTMLs dos notebooks.
+
+| Área | O que entrou | Commits |
+|---|---|---|
+| **Dados e ML** | `a8_campeao.py` pelo alias `champion`; `tune` não regrava o `best_params.json` numa reprodução; comando `notebooks` (`.ipynb` executado com `keep_output` e `.html` em `reports/notebooks/`); figuras em 200 dpi sem cortes; curva PR do stream rotulada `champion` | `5bb6422`, `37da7bd`, `af095b3` |
+| **MLOps / infra** | DAG manual `fraudazero_experiments` + `make experiments` (A6, A7, stream, A9 e notebooks; ~4–5 h); persistência do Mosquitto (`persistence true`, volume `mosquitto-data`); subscriber com nova tentativa de conexão ao Postgres; `AIRFLOW_PORT` (padrão 8080) com o `verify_e2e.py` lendo a variável do `.env` | `37da7bd`, `2e7883e`, `e095a0c`, `4a73906` |
+| **Dashboard** | Gráficos de fluxo e latência só com o trecho contínuo mais recente; marcas inteiras no eixo de alertas | `9a83f97` |
+| **Relatório e resultados** | Esqueleto SBC em `reports/relatorio/` (template oficial, compila, sem texto); `resultados.md`: A9 (§8), intervalo +0,03 a +0,12 (§3) e reprodução num clone limpo (§11); HTML de `01_eda` e `02_experimentos`; `04` atualizado | `d5a52b8`, `dd2f517`, `cd42445`, `af095b3` |
+| **Docs e site** | `docs/AUDITORIA.md`, S3 e S3.11 no CONTEXTO; `docs/site_assets/` (prints do MLflow e da API, blocos HTML do Google Sites); `docs/PAUSA.md` removido | `edd9170`, `cd42445`, `3a911af`, `86fdd2a` |
+
+**Versões combinadas, conferidas no `main`:**
+- `a8_campeao.py` usa `get_model_version_by_alias`.
+- Subscriber com `save()` e nova tentativa para `OperationalError`/`InterfaceError`, mais o teste `test_subscriber_retries_while_postgres_is_down`.
+- `AIRFLOW_PORT` tem uma implementação só: `${AIRFLOW_PORT:-8080}` no compose e `AIRFLOW_PORT=8080` no `.env.example`.
+- `resultados.md` com as seções 1 a 11, sem duplicadas, com "+0,03 a +0,12" e sem nenhum "+0,05".
+
+### Status de cada item da auditoria
+
+Legenda: ✅ resolvido · ⏳ pendente · 🆕 problema novo
+
+**Parte 3 — checklist da especificação**
+
+| Item | Status | Evidência |
+|---|---|---|
+| Dados e análise (5 itens) | ✅ (já estavam) | `01_eda.ipynb`; HTML executado agora em `reports/notebooks/01_eda.html` |
+| Validação, estabilidade e over/underfitting (A9) | ✅ | `resultados.md` §8; `reports/figs/a9_curva_aprendizado.{png,csv}`; run `curva-aprendizado` (`diagnostico`) |
+| Otimização, baseline e ≥ 3 modelos | ✅ (já estavam) | §4–§6; reproduzidos numa stack nova (§11) |
+| Visualizações da comparação | ⏳ | `cmp_08_curvas_roc.png` continua sem commit (o notebook 03 a gera) |
+| Notebooks rodam do zero | ⏳ parcial | 01, 02 e 04 sem dependência; o 03 roda numa stack nova **depois** do `make experiments` (§11). Faltam o HTML do 03 e os `.ipynb` com saída em `reports/notebooks/` (`make notebooks`) |
+| MLflow com os 3 experimentos num clone limpo | ✅ | `make experiments` recria `comparacao` e `otimizacao` (§11: 8 de 9 runs da A6 e a A7 reproduzidas). Custo: ~4–5 h, disparo manual |
+| MQTT, banco, DAG, integração, API, compose | ✅ | Teste da Parte 2; persistência do Mosquitto (`docker/mosquitto/mosquitto.conf`) |
+| Dashboard | ⏳ | Correção dos gráficos (`9a83f97`); **conferência visual** ainda não feita |
+| Métricas do "Projeto 6" | ⏳ | Nada no repositório |
+| Relatório SBC | ⏳ parcial | Template oficial e esqueleto que compila (`reports/relatorio/`); **sem texto e sem PDF** |
+| Números do relatório × MLflow | ✅ (`resultados.md`) | Intervalo corrigido; A9 escrita. Falta o relatório para conferir |
+| README | ⏳ | 3 `_TODO: @usuário_` (Jeronimo, Matheus, Vinícius) e o link do Google Sites (`README.md:12-17, 25`) |
+| Estrutura de pastas | ✅ | Sem mudança |
+
+**Parte 4 — pendências**
+
+| # | Pendência | Status | Evidência |
+|---|---|---|---|
+| 1 | Limiar do campeão sem configuração manual | ✅ | Tag `threshold` (Parte 2) |
+| 2 | `tx_id` do simulador | ✅ | `embedded/simulator.py` |
+| 3 | Mensagens perdidas com o Postgres fora | ✅ | `save()` com nova tentativa (testado: 363 transações contínuas, 0 reinícios) + Mosquitto persistente. Resíduo: a fila por cliente continua no padrão do Mosquitto (1.000 mensagens), ou seja, ~8 min de banco fora a 2 msg/s |
+| 4 | Repontuação | ✅ | `rescore_loop` |
+| 5 | `a8_campeao.py` pela run "mais recente" | ✅ | Alias `champion` |
+| 6 | A9 e A10 | ✅ | §8 escrita; A10 completo, **exceto** as métricas ao vivo (§9, `TODO`) |
+| 7 | Versões iguais nos `requirements` | ✅ | Sem mudança |
+| 8 | Porta 8080 | ✅ | `AIRFLOW_PORT` |
+
+**Problemas novos**
+
+| # | Problema | Evidência | Gravidade |
+|---|---|---|---|
+| N1 | A §11 atribui a diferença do `mlp-smote` (holdout 0,7168 × 0,7069) a "aleatoriedade não fixada", mas o SMOTE e o MLP usam `random_state=42` (`src/train.py:311, 372`). A causa mais provável é o ambiente: a run original foi no `.venv` do Windows, e a reprodução, no contêiner Linux, com outra build de BLAS e outra aritmética de ponto flutuante. Ajustar a frase antes de ela ir para o relatório | `reports/resultados.md` §11 | Baixa |
+| N2 | `notebooks/03_comparacao.ipynb` e `04_otimizacao_campeao.ipynb` foram commitados sem passar pelo `nbstripout` (só formatação do JSON, sem saídas). Em clones com o filtro ativo, aparecem sempre como modificados e bloquearam um merge nesta sessão. Commitar a versão normalizada resolve | `git status` com e sem o filtro | Baixa |
+| N3 | A stack original desta máquina está com contêineres antigos e a DAG `fraudazero_pipeline` pausada (auditoria). Para o `make notebooks` e para a demo, é preciso recriar com `make up` (sem `-v`). Quando a DAG for reativada, o `final` vai retreinar (a v6 não tem a tag `best_params_sha`) e o `champion` passa para uma versão nova, com o mesmo modelo | `docker ps -a`; S3.9 | Média (bloqueia o `make notebooks`) |
+| N4 | O "Estado atual" do CONTEXTO ainda dizia "nada foi commitado" e "branch `irvin/correcoes-auditoria`" | `docs/CONTEXTO.md` | Corrigido nesta sessão |
