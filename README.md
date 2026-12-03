@@ -23,7 +23,7 @@ O FraudaZero recebe transações por MQTT (publicadas por um simulador que repro
 - **Dados:** [Credit Card Fraud Detection](https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud) (ULB/Kaggle): ~285 mil transações, 0,17% de fraudes. Os primeiros 80% (por `Time`) formam o *bootstrap dataset*; os últimos 20% viram o fluxo simulado.
 - **Modelos:** baseline (regressão logística) e comparação entre KNN, Árvore de Decisão, Random Forest, AdaBoost e MLP, com validação temporal e estratificada e otimização de hiperparâmetros.
 - **Site do projeto:** _TODO(entrega): inserir link do Google Sites (obrigatório no README). Roteiro do conteúdo em [`docs/GOOGLE_SITES.md`](docs/GOOGLE_SITES.md)_
-- **Relatório (formato SBC):** [`reports/`](reports/) · resultados finais com a origem de cada número: [`reports/resultados.md`](reports/resultados.md) · notebooks executados (HTML): [`reports/notebooks/`](reports/notebooks/)
+- **Relatório (formato SBC):** [`reports/`](reports/) · resultados finais com a origem de cada número: [`reports/resultados.md`](reports/resultados.md) · notebooks executados, com todas as saídas e legíveis direto no GitHub: [`reports/notebooks/`](reports/notebooks/)
 
 ## Arquitetura
 
@@ -83,7 +83,7 @@ flowchart LR
 |---|---|
 | Dashboard | http://localhost:8501 |
 | API (docs) | http://localhost:8000/docs |
-| Airflow | http://localhost:8080 (usuário e senha: `admin`) |
+| Airflow | http://localhost:8080 (usuário e senha: `admin`; porta configurável por `AIRFLOW_PORT` no `.env`) |
 | MLflow | http://localhost:5001 |
 | Postgres | `localhost:5433` (usuário e senha: `fraudazero`) |
 | Broker MQTT | `localhost:1883` |
@@ -92,15 +92,33 @@ Outros comandos: `make logs`, `make down`, `make reset` (apaga os volumes e reco
 
 Para conferir a stack inteira (API, inferência, MQTT → Postgres, MLflow, Airflow e dashboard): `make verify` (ou `python scripts/verify_e2e.py`). Roteiro da apresentação: [`docs/DEMO.md`](docs/DEMO.md).
 
-Com os serviços de pé, estes comandos geram insumos do relatório dentro do contêiner do Airflow:
+### Reproduzir os experimentos do relatório
+
+A DAG `fraudazero_pipeline` sobe o baseline e o campeão, mas não refaz a comparação de modelos nem a otimização (são horas de CPU). Num clone limpo, com os serviços de pé, um comando reproduz tudo o que o relatório cita:
+
+```bash
+make experiments   # ou: docker compose exec airflow airflow dags trigger fraudazero_experiments
+```
+
+A DAG manual `fraudazero_experiments` roda, em ordem (~4 a 5 h no total; acompanhe no Airflow):
+
+| Etapa | O que gera |
+|---|---|
+| `compare` | A6: uma run por modelo no experimento `comparacao` do MLflow |
+| `tune` | A7: buscas Optuna TPE e Random Search no experimento `otimizacao` e figuras `opt_*` |
+| `stream_test` | A8: teste final do `champion` no `stream.csv` (métricas `stream_*` na run do campeão) |
+| `learning_curve` | A9: `reports/figs/a9_curva_aprendizado.{png,csv}` e run no experimento `diagnostico` |
+| `notebooks` | `reports/notebooks/*.ipynb` (com saídas) e `*.html`, incluindo o 03 e o 04 |
+
+Para rodar só algumas etapas: `docker compose exec airflow airflow dags trigger fraudazero_experiments --conf '{"steps": "learning_curve notebooks"}'`. A `tune` não altera `src/best_params.json` (a configuração do campeão já escolhida): ela só informa se a busca reproduziu os mesmos parâmetros.
+
+Atalhos para etapas avulsas:
 
 | Comando | O que faz | Sem `make` (PowerShell) |
 |---|---|---|
-| `make learning-curve` | Curva de aprendizado (A9): `reports/figs/a9_curva_aprendizado.{png,csv}` e run no experimento `diagnostico` do MLflow (~10 min) | `docker compose exec airflow bash -c 'cd /opt/project && PYTHONPATH=/opt/project /opt/train-venv/bin/python -m src.train learning_curve'` |
-| `make mlflow-artifacts` | Completa as runs já registradas com curva ROC, importância das variáveis e figuras da otimização, sem retreinar | `docker compose exec airflow bash -c 'cd /opt/project && PYTHONPATH=/opt/project /opt/train-venv/bin/python -m src.train backfill_artifacts'` |
-| `make notebooks` | Executa os notebooks e salva em `reports/notebooks/*.html` | `docker compose exec airflow bash -c 'cd /opt/project && for nb in notebooks/0*.ipynb; do PYTHONPATH=/opt/project /opt/train-venv/bin/jupyter nbconvert --to html --execute --ExecutePreprocessor.timeout=-1 --output-dir reports/notebooks $nb; done'` |
-
-O notebook 03 lê as runs do experimento `comparacao`, que não são recriadas pela DAG: exporte-o na máquina que tem o histórico do MLflow (ou rode antes `python -m src.train compare`).
+| `make learning-curve` | Só a curva de aprendizado (A9, ~40 min) | `docker compose exec airflow bash -c 'cd /opt/project && PYTHONPATH=/opt/project /opt/train-venv/bin/python -m src.train learning_curve'` |
+| `make notebooks` | Só executa e exporta os notebooks | `docker compose exec airflow bash -c 'cd /opt/project && PYTHONPATH=/opt/project /opt/train-venv/bin/python -m src.train notebooks'` |
+| `make mlflow-artifacts` | Completa runs antigas com curva ROC e importância das variáveis, sem retreinar | `docker compose exec airflow bash -c 'cd /opt/project && PYTHONPATH=/opt/project /opt/train-venv/bin/python -m src.train backfill_artifacts'` |
 
 ## Ambiente de desenvolvimento
 
@@ -166,7 +184,7 @@ No Windows, use o Docker Desktop com o backend WSL2 e dê a ele pelo menos 6 GB 
 
 ## Problemas comuns
 
-- **Porta em uso:** altere o mapeamento de portas no `docker-compose.yml` (ex.: Postgres local ocupando a 5432 é a razão de usarmos 5433). A 8080 do Airflow costuma estar ocupada por outros projetos: crie um `.env` (copiando o `.env.example`) com `AIRFLOW_PORT=8081` e rode `make up` de novo; o Airflow fica em http://localhost:8081 (para o `make verify`, exporte a mesma variável).
+- **Porta em uso:** altere o mapeamento de portas no `docker-compose.yml` (ex.: Postgres local ocupando a 5432 é a razão de usarmos 5433). A 8080 do Airflow costuma estar ocupada por outros projetos: crie um `.env` (copiando o `.env.example`) com `AIRFLOW_PORT=8081` e rode `make up` de novo; o Airflow fica em http://localhost:8081 (o `make verify` lê a mesma variável do `.env`).
 - **Dashboard vazio:** confira se o dataset está em `data/raw/creditcard.csv` e se a DAG rodou com sucesso no Airflow; o simulador só publica depois que `data/stream/stream.csv` existe.
 - **API responde 503:** o modelo ainda não foi registrado; aguarde a DAG ou rode `make train`.
 - **Demo com mais fraudes na tela:** com o padrão (`SIM_INTERVAL_S=0.5`, 2 transações/s) aparece em média uma fraude a cada ~6 min, porque o fluxo tem 0,13% de fraudes. Para a apresentação, use `SIM_INTERVAL_S=0.05` no `.env` (~20 transações/s, uma fraude a cada ~40 s) e `make up`.
