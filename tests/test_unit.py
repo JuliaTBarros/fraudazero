@@ -121,6 +121,29 @@ def test_subscriber_drops_invalid_message_without_crashing():
     assert engine.calls == []
 
 
+def test_subscriber_retries_while_postgres_is_down(monkeypatch):
+    sub = pytest.importorskip("subscriber.main")
+    from sqlalchemy.exc import OperationalError
+
+    monkeypatch.setattr(sub, "DB_RETRY_S", 0)
+    monkeypatch.setattr(sub, "score", lambda features: (0.1, False, 5.0))
+
+    class _Flaky(_FakeEngine):  # Postgres fora nas 2 primeiras tentativas
+        failures = 2
+
+        def begin(self):
+            if self.failures:
+                self.failures -= 1
+                raise OperationalError("INSERT", {}, Exception("connection refused"))
+            return super().begin()
+
+    engine = _Flaky()
+    payload = b'{"tx_id": "tx-1-0-1", "ts": 0, "features": {"Time": 0.0}, "label": 0}'
+    sub.on_message(None, engine, _msg(payload))  # não lança: espera o banco voltar
+    (row,) = engine.calls
+    assert row["tx_id"] == "tx-1-0-1" and engine.failures == 0
+
+
 def test_atomic_csv_leaves_no_temp_file(tmp_path):
     train = pytest.importorskip("src.train")
     path = tmp_path / "stream" / "stream.csv"
