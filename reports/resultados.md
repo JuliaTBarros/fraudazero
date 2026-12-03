@@ -41,7 +41,7 @@ Tratamento (tudo dentro do `Pipeline`, exceto a remoção de cópias): sem ausen
 | `stream.csv` | 56.962 (75) | 145.248 – 172.792 | Teste final, uma única vez, só no campeão |
 
 - **Leave-One-Out não se aplica:** seriam 227.005 treinos (projeção de 16 a 23 h só para a regressão logística); não há métrica por fold (uma linha por validação); a variância é alta; e ignora o tempo. Demonstração numa subamostra de 1.000 linhas (50 fraudes): PR-AUC agregada 0,8752, não comparável por causa da prevalência de 5%. Origem: `notebooks/02_experimentos.ipynb`, seção 5.
-- **Estratificado × temporal:** o 5-fold estratificado superestima os modelos flexíveis em +0,05 a +0,12 de PR-AUC (fraudes em rajadas caem dos dois lados do corte). Por isso a otimização usa o 5-fold temporal e a escolha usa o holdout. Origem: CONTEXTO S2.4; `cmp_07_estratificado_temporal_holdout.png`.
+- **Estratificado × temporal:** o 5-fold estratificado superestima os modelos flexíveis em +0,03 a +0,12 de PR-AUC (de +0,03 no AdaBoost com SMOTE, 0,801 → 0,771, a +0,12 no MLP com SMOTE, 0,850 → 0,731) (fraudes em rajadas caem dos dois lados do corte). Por isso a otimização usa o 5-fold temporal e a escolha usa o holdout. Origem: CONTEXTO S2.4; `cmp_07_estratificado_temporal_holdout.png`.
 
 ## 4. Baseline (A5)
 
@@ -134,16 +134,32 @@ Leitura: a PR-AUC do stream (0,789) ficou acima da do holdout (0,760) e dentro d
 
 | Modelo | Fração | Linhas | Fraudes | PR-AUC treino | PR-AUC holdout [IC 95%] |
 |---|---|---|---|---|---|
-| RF (campeão) | 10% … 100% | TODO(número) | TODO(número) | TODO(número) | TODO(número) |
-| logreg (baseline) | 10% … 100% | TODO(número) | TODO(número) | TODO(número) | TODO(número) |
+| RF (campeão) | 10% | 18.160 | 7 | 0,9821 | 0,6839 [0,544; 0,805] |
+| RF (campeão) | 20% | 36.320 | 74 | 0,9966 | 0,6887 [0,552; 0,803] |
+| RF (campeão) | 40% | 72.641 | 113 | 0,9965 | 0,7561 [0,625; 0,863] |
+| RF (campeão) | 60% | 108.962 | 169 | 0,9929 | 0,7557 [0,624; 0,862] |
+| RF (campeão) | 80% | 145.283 | 244 | 0,9942 | 0,7578 [0,623; 0,871] |
+| RF (campeão) | 100% | 181.604 | 347 | 0,9961 | 0,7601 [0,626; 0,873] |
+| logreg (baseline) | 10% | 18.160 | 7 | 0,9617 | 0,6596 [0,518; 0,787] |
+| logreg (baseline) | 20% | 36.320 | 74 | 0,8466 | 0,5470 [0,396; 0,731] |
+| logreg (baseline) | 40% | 72.641 | 113 | 0,7583 | 0,7334 [0,603; 0,841] |
+| logreg (baseline) | 60% | 108.962 | 169 | 0,7833 | 0,7467 [0,611; 0,854] |
+| logreg (baseline) | 80% | 145.283 | 244 | 0,7863 | 0,7330 [0,604; 0,841] |
+| logreg (baseline) | 100% | 181.604 | 347 | 0,7255 | 0,7330 [0,601; 0,839] |
 
-TODO(número): copiar de `reports/figs/a9_curva_aprendizado.csv` depois de rodar o comando e escrever a leitura. Perguntas que a leitura deve responder: (1) a distância entre treino e holdout da RF diminui com mais dados (overfitting que cede)? (2) a logística fica plana em ~0,73 (underfitting: mais dados não ajudam)? (3) a curva da RF no holdout ainda sobe no fim (mais dados ajudariam) ou já estabilizou? Lembrar que o IC do holdout tem ~±0,13 de largura (52 fraudes): só conclua tendência se ela for maior que isso.
+Origem: `python -m src.train learning_curve` (03/12/2026), experimento `diagnostico`, run `curva-aprendizado` (`e814a77da8d94699ac738c95c9e86e30`); `reports/figs/a9_curva_aprendizado.png` e `.csv`. Na fração 100%, os números reproduzem exatamente o holdout da RF otimizada (0,7601) e do baseline (0,7330).
+
+**Leitura (diagnóstico):**
+1. **A RF memoriza com qualquer tamanho de treino:** a PR-AUC no treino fica entre 0,98 e 1,00 em todas as frações, e a distância para o holdout (~0,24 com 100%) **não diminui** com mais dados. O overfitting é estrutural (árvores profundas memorizam as fraudes do treino), não falta de dados. Mesmo assim, a RF tem o melhor holdout de todos os modelos (A6), então a memorização não a prejudica no futuro; só não se converte em ganho.
+2. **A logística está em underfitting:** a partir de 40% do desenvolvimento, treino e holdout ficam juntos e planos em ~0,73–0,79 (com 100%, 0,7255 × 0,7330). Mais dados não ajudam um modelo linear; o teto vem da fronteira linear (viés), como já indicado na A5.
+3. **O holdout da RF estabiliza a partir de 40%:** sobe de 0,684–0,689 (10–20%) para 0,756 (40%) e fica em 0,756–0,760 até 100%. O ganho de 20% para 40% (+0,07) é menor que a largura dos ICs (~±0,13, 52 fraudes no holdout), então é só indicativo; a estabilidade de 40% a 100% (variação de 0,004) mostra que **mais dados do mesmo período dificilmente melhorariam o modelo**. Ganhos viriam de variáveis novas ou de mais fraudes (o desenvolvimento tem só 347), não de mais linhas.
+4. **Cuidado com as frações pequenas:** os 10% mais recentes do desenvolvimento (horas 32 a 35 desde o início, manhã do 2º dia) têm só **7 fraudes**; os 20% incluem a madrugada do 2º dia, quando a taxa de fraude dispara (EDA, Fig. 3 e 4), e chegam a 74. Por isso a logística tem treino de 0,96 com 10% (7 positivos são fáceis de separar) e o ponto de 20% dela (0,547) é instável. As frações de 10% e 20% servem só para mostrar a tendência.
 
 ## 9. Operação ao vivo (MLOps)
 
 - Aquisição: simulador publica o `stream.csv` no tópico `fraudazero/transactions` (QoS 1) a cada `SIM_INTERVAL_S` (padrão 0,5 s); o subscriber pontua via `POST /predict` e grava em `transactions`.
 - Verificação da API com o campeão (CONTEXTO S2.7): 1ª fraude do stream → score 0,9333, `is_fraud=true`; 1ª legítima → score 2,0e-6. Scores idênticos aos do teste offline.
-- Métricas ao vivo: dashboard (`http://localhost:8501`) e tarefa `monitor` da DAG (experimento `monitoramento`: `live_pr_auc`, `live_recall`, `live_precision`, `live_f1`, `score_failure_rate`, latência p50/p95). TODO(número): registrar os valores de uma execução da demo antes de citar no relatório.
+- Métricas ao vivo: dashboard (`http://localhost:8501`) e tarefa `monitor` da DAG (experimento `monitoramento`: `live_pr_auc`, `live_recall`, `live_precision`, `live_f1`, `score_failure_rate`, latência p50/p95). TODO(número): registrar os valores de uma execução da demo antes de citar no relatório. **Não use** as runs de `monitoramento` que já existem no MLflow da máquina do Irvin (ex.: `ao-vivo` de 02/12, PR-AUC 0,8356, recall 0,9538, precisão 0,025): a tabela `transactions` daquela stack foi pontuada quase toda pelo baseline (sessão 1, limiar 0,5), então os números misturam modelos e não medem o campeão. Registrar depois de uma demo com o campeão servido desde o início (`make reset && make up`).
 
 ## 10. Limitações (para o relatório)
 
