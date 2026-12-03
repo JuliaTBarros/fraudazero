@@ -41,8 +41,9 @@ SEED = 42
 # Estilo único das figuras (notebooks, MLflow e reports/figs): fundo claro, grade discreta, sem bordas extras.
 PLOT_STYLE = {
     "figure.dpi": 110,
-    "savefig.dpi": 150,
-    "savefig.bbox": "tight",
+    "savefig.dpi": 200,  # nítido no relatório, no dashboard e no Google Sites
+    "savefig.bbox": "tight",  # nada de título, legenda ou rótulo cortado
+    "savefig.pad_inches": 0.15,
     "figure.facecolor": "#fcfcfb",
     "axes.facecolor": "#fcfcfb",
     "axes.edgecolor": "#c3c2b7",
