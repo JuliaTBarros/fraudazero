@@ -1,4 +1,4 @@
-"""CLI de dados e treino. Uso: python -m src.train {ingest|prepare|baseline|compare|tune|final|stream_test|monitor|learning_curve|backfill_artifacts}
+"""CLI de dados e treino. Uso: python -m src.train {ingest|prepare|baseline|compare|tune|final|stream_test|monitor|learning_curve|backfill_artifacts|notebooks}
 
 Chamado pela DAG `fraudazero_pipeline` (venv /opt/train-venv no contêiner do Airflow).
 """
@@ -648,10 +648,10 @@ def tune(*names, n_trials=TUNE_TRIALS):
             )
 
         fig = _plot_history(name, studies)
-        fig.savefig(FIGS / f"opt_{name}_historico.png", dpi=150)
+        fig.savefig(FIGS / f"opt_{name}_historico.png")
         plt.close(fig)
         fig, imp = _plot_importance(name, studies["optuna-tpe"])
-        fig.savefig(FIGS / f"opt_{name}_importancia.png", dpi=150)
+        fig.savefig(FIGS / f"opt_{name}_importancia.png")
         plt.close(fig)
         print(f"{name} importância:", {k: round(v, 3) for k, v in imp.items()})
 
@@ -667,6 +667,14 @@ def tune(*names, n_trials=TUNE_TRIALS):
         with mlflow.start_run(run_id=tuned["info"].run_id):
             _log_tuning_figures(name)
         saved = json.loads(BEST_PARAMS.read_text()) if BEST_PARAMS.exists() else {}
+        kept = saved.get("models", {}).get(name, {}).get("params")
+        if kept is not None and not FORCE:
+            # reprodução (`make experiments`): não troca a config do champion já escolhida na A8
+            print(
+                f"{name}: best_params.json mantido; esta busca "
+                f"{'reproduziu' if kept == json.loads(json.dumps(params)) else 'NÃO reproduziu'} os mesmos parâmetros ({params})"
+            )
+            continue
         saved.setdefault("models", {})[name] = {
             "params": params,
             "strategy": strategy,
@@ -812,12 +820,12 @@ def stream_test():
             (
                 "stream_pr_curve.png",
                 validation.plot_pr_curve(
-                    y, scores, "Curva PR no stream", f"campeão v{mv.version}"
+                    y, scores, "Curva PR no stream", "champion (teste final)"
                 ),
             ),
         ]:
             mlflow.log_figure(fig, fname)
-            fig.savefig(FIGS / f"a8_{fname}", dpi=150)  # cópia para o relatório
+            fig.savefig(FIGS / f"a8_{fname}")  # cópia para o relatório
             plt.close(fig)
     print(f"stream (versão {mv.version}, limiar {threshold}):", res["metrics"])
     print("stream (limiar 0,5):", at_05)
@@ -908,7 +916,7 @@ def learning_curve():
     fig.tight_layout()
 
     FIGS.mkdir(parents=True, exist_ok=True)
-    fig.savefig(FIGS / "a9_curva_aprendizado.png", dpi=150)
+    fig.savefig(FIGS / "a9_curva_aprendizado.png")
     curve.to_csv(FIGS / "a9_curva_aprendizado.csv", index=False)
     mlflow.set_tracking_uri(config.MLFLOW_TRACKING_URI)
     mlflow.set_experiment("diagnostico")
@@ -980,6 +988,48 @@ def monitor():
     print("monitor:", {k: round(v, 4) for k, v in live.items()})
 
 
+def notebooks(*names):
+    """Executa os notebooks e grava em reports/notebooks/ o .ipynb COM saídas e o .html.
+
+    O .ipynb executado leva `keep_output: true` nos metadados: o nbstripout não apaga as saídas e o
+    GitHub mostra tabelas e gráficos sem rodar nada. Os de `notebooks/` continuam sem saída.
+    O 03 e o 04 leem as runs de `comparacao`/`otimizacao` do MLflow (`make experiments` antes).
+    """
+    import subprocess
+    import sys
+
+    root = Path(__file__).resolve().parent.parent
+    out = root / "reports" / "notebooks"
+    failed = []
+    for nb in sorted((root / "notebooks").glob("0*.ipynb")):
+        if names and not any(n in nb.stem for n in names):
+            continue
+        convert = [sys.executable, "-m", "nbconvert", "--output-dir", str(out)]
+        print(f"executando {nb.name}...", flush=True)
+        run = subprocess.run(
+            convert
+            + [
+                "--to",
+                "notebook",
+                "--execute",
+                "--ExecutePreprocessor.timeout=-1",
+                str(nb),
+            ]
+        )
+        executed = out / nb.name
+        if run.returncode != 0 or not executed.exists():
+            failed.append(nb.name)
+            continue
+        doc = json.loads(executed.read_text(encoding="utf-8"))
+        doc["metadata"]["keep_output"] = True
+        executed.write_text(
+            json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+        )
+        subprocess.run(convert + ["--to", "html", str(executed)], check=True)
+    if failed:
+        raise SystemExit(f"notebooks com erro: {', '.join(failed)}")
+
+
 COMMANDS = {
     "ingest": ingest,
     "prepare": prepare,
@@ -992,11 +1042,16 @@ COMMANDS = {
     "monitor": monitor,
     "learning_curve": learning_curve,
     "backfill_artifacts": backfill_artifacts,
+    "notebooks": notebooks,
 }
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=COMMANDS)
-    parser.add_argument("names", nargs="*", help="compare/tune: só estes modelos")
+    parser.add_argument(
+        "names",
+        nargs="*",
+        help="compare/tune: só estes modelos; notebooks: só estes (ex.: 03)",
+    )
     args = parser.parse_args()
     COMMANDS[args.command](*args.names)
