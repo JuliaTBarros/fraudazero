@@ -1,1 +1,31 @@
-\section{Introdução}
+\section{Introdução}\label{sec:introducao}
+
+Fraudes em cartão de crédito são raras, mas caras: cada transação fraudulenta aprovada é um
+prejuízo direto, e cada cliente legítimo bloqueado por engano é um custo de atendimento e de
+confiança. O desafio de modelagem vem dessa raridade. Na base usada neste trabalho, apenas
+0,17\% das transações são fraudes, de modo que um classificador que responde ``nunca é fraude''
+acerta 99,8\% dos casos e não serve para nada. A avaliação precisa, portanto, olhar para a classe
+minoritária desde o início.
+
+O FraudaZero é uma solução de aprendizado de máquina de ponta a ponta para esse problema. O
+objetivo foi cobrir todo o ciclo pedido na especificação do projeto: análise exploratória,
+estratégias de validação, treinamento e comparação de modelos, otimização de hiperparâmetros,
+rastreamento de experimentos com MLflow, aquisição de dados por um sistema embarcado simulado que
+publica via MQTT, orquestração com Apache Airflow, inferência por API, dashboard interativo e
+execução completa com Docker Compose.
+
+As principais contribuições são três. Primeiro, um protocolo de validação em três níveis
+(desenvolvimento, holdout temporal e teste final usado uma única vez), que mostrou que o 5-fold
+estratificado superestima os modelos flexíveis em 0,03 a 0,12 de PR-AUC quando os dados têm
+estrutura temporal. Segundo, a comparação de seis famílias de modelos com intervalos de
+confiança, o que deixa claro quais diferenças são reais e quais são ruído. Terceiro, uma
+arquitetura em que o sistema ao vivo reproduz exatamente, transação por transação, os resultados
+do teste offline.
+
+O restante do relatório está organizado assim: a Seção~\ref{sec:dados} apresenta os dados, a
+análise exploratória e o tratamento; a Seção~\ref{sec:validacao} descreve as métricas e o
+protocolo de validação; a Seção~\ref{sec:modelagem} traz a modelagem e os resultados; a
+Seção~\ref{sec:arquitetura} descreve a arquitetura de MLOps; a Seção~\ref{sec:limitacoes}
+discute as limitações; e a Seção~\ref{sec:conclusao} conclui. O código, os notebooks executados
+e o registro de todas as decisões estão no repositório do
+projeto\footnote{\url{https://github.com/JuliaTBarros/fraudazero}}.

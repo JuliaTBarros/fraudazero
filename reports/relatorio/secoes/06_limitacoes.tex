@@ -1,1 +1,34 @@
-\section{Limitações}
+\section{Limitações}\label{sec:limitacoes}
+
+\begin{itemize}
+  \item \textbf{Poucas fraudes para avaliar.} O holdout tem 52 fraudes, e os intervalos de
+        confiança da PR-AUC têm largura de cerca de 0,25. Por isso, as diferenças entre os
+        melhores modelos não são estatisticamente significativas, e a escolha do campeão se apoia
+        na consistência entre estimativas, não numa vitória clara.
+  \item \textbf{Holdout levemente otimista.} O holdout foi usado em duas decisões (modelo e
+        limiar). O \texttt{stream.csv}, usado uma única vez, é a estimativa sem esse viés.
+  \item \textbf{Limiar e modelo final em bases diferentes.} O limiar foi escolhido no modelo
+        treinado só com o desenvolvimento, e o modelo em produção foi retreinado com todo o
+        treino. Os dois têm a mesma receita e distribuições de score equivalentes, e o limiar fica
+        num platô, mas a validação dessa transferência mistura o efeito do retreino com o do
+        período.
+  \item \textbf{Teto de recall.} De 10 a 14 das 52 fraudes do holdout recebem score abaixo de 0,1
+        em todos os modelos. Com as variáveis disponíveis, elas são indistinguíveis de transações
+        legítimas, e o recall com precisão útil fica limitado a cerca de 75\% a 80\%.
+  \item \textbf{Base anonimizada e curta.} As variáveis \texttt{V1} a \texttt{V28} vêm de uma
+        PCA, o que impede interpretar o que o modelo aprendeu. A base cobre só cerca de dois dias,
+        sem sazonalidade além do ciclo diário.
+  \item \textbf{Rótulo em tempo real artificial.} O simulador publica o rótulo histórico só para
+        medir o modelo. Num sistema real, o rótulo chegaria dias depois, com a contestação da
+        compra. Pelo mesmo motivo, não há retreino com dados novos: o \texttt{stream.csv} é o
+        conjunto de teste e não pode alimentar o treino.
+  \item \textbf{Diferenças de ambiente.} Numa reprodução em contêiner Linux, 8 das 9 variantes da
+        comparação reproduziram exatamente os números; o MLP com SMOTE variou (holdout de 0,707
+        para 0,717), provavelmente por diferenças de ponto flutuante entre as bibliotecas
+        numéricas do Windows e do Linux. As conclusões não mudam.
+  \item \textbf{Infraestrutura de demonstração.} Os serviços não têm autenticação (as portas ficam
+        restritas à máquina local), o Airflow usa o executor local e tudo roda numa única máquina.
+        Numa stack nova, o campeão leva de 20 a 30 minutos para ser servido, conforme a máquina
+        (28 minutos numa execução com 4 CPUs e 6 GB de memória para o Docker), quase todo esse
+        tempo no treino final.
+\end{itemize}
