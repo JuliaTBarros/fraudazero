@@ -20,6 +20,7 @@ from sklearn.base import clone
 from sklearn.metrics import (
     ConfusionMatrixDisplay,
     PrecisionRecallDisplay,
+    RocCurveDisplay,
     average_precision_score,
     f1_score,
     precision_recall_curve,
@@ -224,6 +225,50 @@ def plot_pr_curve(y_true, scores, title="Curva precisão × recall", name="Model
     ax.set_title(title)
     ax.set_xlabel("Recall (fraude)")
     ax.set_ylabel("Precisão (fraude)")
+    fig.tight_layout()
+    return fig
+
+
+def plot_roc_curve(y_true, scores, title="Curva ROC", name="Modelo"):
+    """ROC só como referência: com 0,17% de fraudes ela fica otimista (ver métricas, notebook 02)."""
+    fig, ax = plt.subplots(figsize=(4.6, 3.6))
+    RocCurveDisplay.from_predictions(
+        y_true, scores, ax=ax, name=name, color="#2a78d6", plot_chance_level=True
+    )
+    ax.set_title(title)
+    ax.set_xlabel("Taxa de falsos positivos")
+    ax.set_ylabel("Recall (fraude)")
+    fig.tight_layout()
+    return fig
+
+
+def feature_importance(fitted_pipeline):
+    """Importância por variável do modelo treinado, ou None se o modelo não expõe uma.
+
+    Árvores, RF e AdaBoost: `feature_importances_` (redução de impureza). Regressão logística: |coeficiente|
+    (as entradas estão padronizadas, então os valores são comparáveis). KNN e MLP não têm: None.
+    Os nomes saem do pré-processamento (hour_sin, hour_cos, Amount, V1..V28).
+    """
+    clf = fitted_pipeline.steps[-1][1]
+    if hasattr(clf, "feature_importances_"):
+        values = clf.feature_importances_
+    elif hasattr(clf, "coef_"):
+        values = np.abs(clf.coef_).ravel()
+    else:
+        return None
+    names = [
+        n.split("__")[-1] for n in fitted_pipeline.steps[0][1].get_feature_names_out()
+    ]
+    return pd.Series(values, index=names).sort_values(ascending=False)
+
+
+def plot_feature_importance(importance, title="Importância das variáveis", top=15):
+    s = importance.head(top).iloc[::-1]
+    fig, ax = plt.subplots(figsize=(5.6, 0.32 * len(s) + 1.2))
+    ax.barh(s.index, s.values, color="#2a78d6", height=0.6)
+    ax.set_title(title)
+    ax.set_xlabel("Importância")
+    ax.grid(axis="y", visible=False)
     fig.tight_layout()
     return fig
 
