@@ -103,12 +103,21 @@ def _msg(payload):
     return types.SimpleNamespace(payload=payload)
 
 
+def _payload(tx_id, label):
+    """Mensagem no formato do contrato MQTT, com as 30 features."""
+    import json
+
+    features = {f: 0.0 for f in FEATURES}
+    return json.dumps(
+        {"tx_id": tx_id, "ts": 0, "features": features, "label": label}
+    ).encode()
+
+
 def test_subscriber_persists_scored_message(monkeypatch):
     sub = pytest.importorskip("subscriber.main")
     monkeypatch.setattr(sub, "score", lambda features: (0.9, True, 12.0))
     engine = _FakeEngine()
-    payload = b'{"tx_id": "tx-1-0-0", "ts": 0, "features": {"Time": 0.0}, "label": 1}'
-    sub.on_message(None, engine, _msg(payload))
+    sub.on_message(None, engine, _msg(_payload("tx-1-0-0", 1)))
     (row,) = engine.calls
     assert row["tx_id"] == "tx-1-0-0" and row["score"] == 0.9 and row["label"] == 1
 
@@ -118,6 +127,11 @@ def test_subscriber_drops_invalid_message_without_crashing():
     engine = _FakeEngine()
     sub.on_message(None, engine, _msg(b"isto nao e json"))
     sub.on_message(None, engine, _msg(b'{"sem": "features"}'))
+    # Sem uma das 30 features (ou com valor não numérico) a API responderia 422: descarta na entrada
+    incompleta = (
+        b'{"tx_id": "tx-1-0-2", "ts": 0, "features": {"Time": 0.0}, "label": 0}'
+    )
+    sub.on_message(None, engine, _msg(incompleta))
     assert engine.calls == []
 
 
@@ -138,8 +152,9 @@ def test_subscriber_retries_while_postgres_is_down(monkeypatch):
             return super().begin()
 
     engine = _Flaky()
-    payload = b'{"tx_id": "tx-1-0-1", "ts": 0, "features": {"Time": 0.0}, "label": 0}'
-    sub.on_message(None, engine, _msg(payload))  # não lança: espera o banco voltar
+    sub.on_message(
+        None, engine, _msg(_payload("tx-1-0-1", 0))
+    )  # não lança: espera o banco voltar
     (row,) = engine.calls
     assert row["tx_id"] == "tx-1-0-1" and engine.failures == 0
 
