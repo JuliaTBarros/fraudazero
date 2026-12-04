@@ -176,3 +176,26 @@ def test_api_threshold_priority(monkeypatch):
     assert api.resolve_threshold(None) == 0.5  # sem tag
     monkeypatch.setattr(api.config, "FRAUD_THRESHOLD", 0.3)
     assert api.resolve_threshold("0.468518") == 0.3  # variável de ambiente sobrescreve
+
+
+def test_get_champion_only_treats_not_found_as_missing(monkeypatch):
+    train = pytest.importorskip("src.train")
+    from mlflow.exceptions import MlflowException
+    from mlflow.protos import databricks_pb2 as codes
+
+    def client_raising(code):
+        class _Client:
+            def get_model_version_by_alias(self, name, alias):
+                raise MlflowException("erro simulado", error_code=code)
+
+        return _Client
+
+    for missing in (codes.RESOURCE_DOES_NOT_EXIST, codes.INVALID_PARAMETER_VALUE):
+        monkeypatch.setattr(train, "MlflowClient", client_raising(missing))
+        assert train._get_champion() is None  # modelo ou alias ainda não existe
+    for outage in (codes.INTERNAL_ERROR, codes.TEMPORARILY_UNAVAILABLE):
+        monkeypatch.setattr(train, "MlflowClient", client_raising(outage))
+        with pytest.raises(
+            MlflowException
+        ):  # MLflow com problema: não vira "sem champion"
+            train._get_champion()

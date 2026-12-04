@@ -269,27 +269,37 @@ def baseline():
     _set_champion_if_missing(result["info"].registered_model_version)
 
 
-def _has_champion():
+# Códigos do MLflow 2.x para "modelo não registrado" e "alias não existe". Qualquer outro erro
+# (MLflow fora do ar, 5xx) é relançado, para não confundir falha momentânea com "não há champion".
+NOT_FOUND = {"RESOURCE_DOES_NOT_EXIST", "INVALID_PARAMETER_VALUE"}
+
+
+def _get_champion():
+    """Versão `champion` do registro, ou None se ainda não existe."""
     try:
-        MlflowClient().get_model_version_by_alias(config.MODEL_NAME, config.MODEL_ALIAS)
-        return True
-    except MlflowException:
-        return False
+        return MlflowClient().get_model_version_by_alias(
+            config.MODEL_NAME, config.MODEL_ALIAS
+        )
+    except MlflowException as exc:
+        if exc.error_code in NOT_FOUND:
+            return None
+        raise
+
+
+def _has_champion():
+    return _get_champion() is not None
 
 
 def _set_champion_if_missing(version):
     """O baseline só vira `champion` na primeira vez; depois, nunca rebaixa um campeão já escolhido."""
-    client = MlflowClient()
-    try:
-        current = client.get_model_version_by_alias(
-            config.MODEL_NAME, config.MODEL_ALIAS
-        )
+    current = _get_champion()
+    if current is not None:
         print(f"alias '{config.MODEL_ALIAS}' mantido na versão {current.version}")
-    except MlflowException:
-        client.set_registered_model_alias(
-            config.MODEL_NAME, config.MODEL_ALIAS, version
-        )
-        print(f"alias '{config.MODEL_ALIAS}' -> versão {version}")
+        return
+    MlflowClient().set_registered_model_alias(
+        config.MODEL_NAME, config.MODEL_ALIAS, version
+    )
+    print(f"alias '{config.MODEL_ALIAS}' -> versão {version}")
 
 
 SEED = validation.SEED
@@ -757,17 +767,17 @@ def final():
     ).hexdigest()[:12]
     mlflow.set_tracking_uri(config.MLFLOW_TRACKING_URI)
     client = MlflowClient()
-    try:  # a DAG é diária: só retreina (~12 min) se best_params.json mudou desde o último campeão
-        current = client.get_model_version_by_alias(
-            config.MODEL_NAME, config.MODEL_ALIAS
+    # a DAG é diária: só retreina (~12 min) se best_params.json mudou desde o último campeão
+    current = _get_champion()
+    if (
+        current is not None
+        and not FORCE
+        and current.tags.get("best_params_sha") == config_sha
+    ):
+        print(
+            f"champion v{current.version} já reflete best_params.json ({config_sha}); nada a fazer"
         )
-        if not FORCE and current.tags.get("best_params_sha") == config_sha:
-            print(
-                f"champion v{current.version} já reflete best_params.json ({config_sha}); nada a fazer"
-            )
-            return
-    except MlflowException:
-        pass  # ainda não há champion
+        return
     result = evaluate_and_log(
         build_model(name, params),
         run_name=f"{name}-champion",
@@ -805,28 +815,27 @@ def stream_test():
     res = validation.evaluate_on_stream(model, threshold=threshold)
     y, scores = res["y"], res["scores"]
     at_05 = validation.metrics(y, scores, 0.5)
+    # tudo calculado e desenhado ANTES de reabrir a run do campeão: um erro aqui não a deixa FAILED
+    # com métricas pela metade
+    scores_csv = pd.DataFrame({"y": y, "score": scores}).to_csv(index=False)
+    figures = {
+        "stream_confusion_matrix.png": validation.plot_confusion(
+            y, scores, threshold, "Stream (teste final)"
+        ),
+        "stream_pr_curve.png": validation.plot_pr_curve(
+            y, scores, "Curva PR no stream", "champion (teste final)"
+        ),
+    }
+    for fname, fig in figures.items():
+        fig.savefig(FIGS / f"a8_{fname}")  # cópia para o relatório
     with mlflow.start_run(run_id=mv.run_id):
         mlflow.log_metrics({f"stream_{k}": v for k, v in res["metrics"].items()})
         mlflow.log_metrics({f"stream_{k}_at_0.5": v for k, v in at_05.items()})
-        mlflow.log_text(
-            pd.DataFrame({"y": y, "score": scores}).to_csv(index=False),
-            "stream_scores.csv",
-        )
-        for fname, fig in [
-            (
-                "stream_confusion_matrix.png",
-                validation.plot_confusion(y, scores, threshold, "Stream (teste final)"),
-            ),
-            (
-                "stream_pr_curve.png",
-                validation.plot_pr_curve(
-                    y, scores, "Curva PR no stream", "champion (teste final)"
-                ),
-            ),
-        ]:
+        mlflow.log_text(scores_csv, "stream_scores.csv")
+        for fname, fig in figures.items():
             mlflow.log_figure(fig, fname)
-            fig.savefig(FIGS / f"a8_{fname}")  # cópia para o relatório
-            plt.close(fig)
+    for fig in figures.values():
+        plt.close(fig)
     print(f"stream (versão {mv.version}, limiar {threshold}):", res["metrics"])
     print("stream (limiar 0,5):", at_05)
 
@@ -938,17 +947,31 @@ def learning_curve():
 def monitor():
     """Monitoramento: métricas do modelo nas transações já pontuadas pela API e gravadas no Postgres.
 
-    Consome os dados novos que chegaram pelo MQTT (tabela `transactions`) e registra uma run no
-    experimento `monitoramento` (PR-AUC, recall, precisão e F1 ao vivo, taxa de falhas de pontuação,
-    latência). O `label` é usado só para medir, nunca como entrada do modelo.
+    Consome os dados novos que chegaram pelo MQTT (tabela `transactions`) desde que o `champion`
+    atual foi registrado e registra uma run no experimento `monitoramento` (PR-AUC, recall, precisão
+    e F1 ao vivo, taxa de falhas de pontuação, latência). O `label` é usado só para medir, nunca
+    como entrada do modelo.
     """
-    from sqlalchemy import create_engine
+    from sqlalchemy import create_engine, text
     from sqlalchemy.exc import ProgrammingError
 
+    mlflow.set_tracking_uri(config.MLFLOW_TRACKING_URI)
+    champion = _get_champion()
+    if champion is None:
+        print("monitor: ainda não há champion no registro; nada a registrar")
+        return
+    # Só as transações que chegaram depois que esta versão virou champion, para não misturar
+    # modelos (o baseline, com limiar 0,5, serve até o `final` terminar). A API confere o alias a
+    # cada minuto, então o primeiro minuto ainda pode ter sido pontuado pelo modelo anterior.
+    since = champion.creation_timestamp / 1000 + 60
     try:
         df = pd.read_sql(
-            "SELECT tx_id, received_at, label, score, is_fraud, latency_ms FROM transactions",
+            text(
+                "SELECT tx_id, received_at, label, score, is_fraud, latency_ms FROM transactions"
+                " WHERE received_at >= to_timestamp(:since)"
+            ),
             create_engine(config.DATABASE_URL),
+            params={"since": since},
         )
     # Só "tabela ainda não criada" vira aviso; Postgres fora do ar derruba a tarefa (e o retry age)
     except ProgrammingError as exc:
@@ -975,11 +998,15 @@ def monitor():
         if live["precision"] + live["recall"]
         else 0.0
     )
-    mlflow.set_tracking_uri(config.MLFLOW_TRACKING_URI)
     mlflow.set_experiment("monitoramento")
     with mlflow.start_run(run_name="ao-vivo"):
         mlflow.log_params(
-            {"n_rows": len(df), "n_scored": len(scored), "n_fraud": int(y.sum())}
+            {
+                "model_version": champion.version,
+                "n_rows": len(df),
+                "n_scored": len(scored),
+                "n_fraud": int(y.sum()),
+            }
         )
         mlflow.log_metrics({f"live_{k}": v for k, v in live.items()})
         mlflow.log_metric("score_failure_rate", 1 - len(scored) / len(df))
