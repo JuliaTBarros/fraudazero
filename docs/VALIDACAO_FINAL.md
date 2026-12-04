@@ -56,14 +56,14 @@ Validação da `main` em `e85be89` (depois do merge do PR #6, relatório). A sta
   - link do GitHub do Matheus;
   - link do site (página inicial do Google Sites);
   - remoção do `TODO(entrega)`;
-  - tempo até o campeão: de "~15 minutos" para "20 a 30 minutos, conforme a máquina";
+  - tempo até o campeão: de "~15 minutos" para "20 a 40 minutos, conforme a máquina";
   - item novo em "Problemas comuns" sobre o iCloud.
 - **`.claude/settings.json`:** desliga a atribuição automática do Claude Code em commits e PRs. Vale para todo o grupo.
 
 ## Pendências para o grupo
 
 1. **Mover o projeto para fora do iCloud.** No macOS com "Mesa e Documentos" sincronizados, o iCloud tira arquivos do disco. O Docker então falha ao ler `init.sql` e o `creditcard.csv`, e o próprio `.git/index` sumiu uma vez. Clonar em `~/dev/FraudaZero`, por exemplo. O README já explica isso.
-2. **Tempo do primeiro treino.** Nesta máquina, o campeão levou 28 min. O README e o aviso do dashboard (`app/dashboard.py`, corrigidos no working tree) e o relatório agora dizem "20 a 30 minutos, conforme a máquina".
+2. **Tempo do primeiro treino.** Nesta máquina, o campeão levou 28 min numa execução e 36 min noutra, com carga extra dos testes. O README, o aviso do dashboard (`app/dashboard.py`) e o relatório agora dizem "20 a 40 minutos, conforme a máquina".
 3. **Demo: começar depois do campeão.** Até o `final` terminar, o `champion` é a regressão logística (limiar 0,5), por desenho. Medido nesta stack:
 
    | Fase | Transações | Falsos alarmes |

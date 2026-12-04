@@ -496,7 +496,7 @@ def tab_model(scored, live, api_threshold):
                 "Modelo ainda não registrado no MLflow",
                 [
                     "A DAG <b>fraudazero_pipeline</b> treina e registra o campeão"
-                    " (20 a 30 min na primeira vez, conforme a máquina).",
+                    " (20 a 40 min na primeira vez, conforme a máquina).",
                     "Acompanhe as tarefas no Airflow, em localhost:8080.",
                 ],
             )
