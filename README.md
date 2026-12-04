@@ -11,10 +11,8 @@ Projeto da disciplina Aprendizado de Máquina (CESAR School, 2026.6, unidade 2a)
 | Irvin Amilcar | [@IrvinAmilcar](https://github.com/IrvinAmilcar) |
 | Jeronimo Rossi | [@Jeraross](https://github.com/Jeraross) |
 | Julia Torres de Barros | [@JuliaTBarros](https://github.com/JuliaTBarros) |
-| Matheus Martins Veríssimo | [@MatheusMV05](https://github.com/MatheusMV05?tab=overview&from=2026-12-01&to=2026-12-07) |
+| Matheus Martins Veríssimo | [@MatheusMV05](https://github.com/MatheusMV05) |
 | Vinícius José Matias Marques | [@vinimarques7](https://github.com/vinimarques7) |
-
-<!-- TODO(entrega): trocar os "_TODO: @usuário_" pelo link do perfil, no formato [@login](https://github.com/login). A especificação exige nome e usuário de cada integrante. -->
 
 ## Descrição
 
@@ -22,7 +20,7 @@ O FraudaZero recebe transações por MQTT (publicadas por um simulador que repro
 
 - **Dados:** [Credit Card Fraud Detection](https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud) (ULB/Kaggle): ~285 mil transações, 0,17% de fraudes. Os primeiros 80% (por `Time`) formam o *bootstrap dataset*; os últimos 20% viram o fluxo simulado.
 - **Modelos:** baseline (regressão logística) e comparação entre KNN, Árvore de Decisão, Random Forest, AdaBoost e MLP, com validação temporal e estratificada e otimização de hiperparâmetros.
-- **Site do projeto:** _TODO(entrega): inserir link do Google Sites (obrigatório no README). Roteiro do conteúdo em [`docs/GOOGLE_SITES.md`](docs/GOOGLE_SITES.md)_
+- **Site do projeto:** <https://sites.google.com/view/fraudazero>
 - **Relatório (formato SBC):** [`reports/`](reports/) · resultados finais com a origem de cada número: [`reports/resultados.md`](reports/resultados.md) · notebooks executados, com todas as saídas e legíveis direto no GitHub: [`reports/notebooks/`](reports/notebooks/)
 
 ## Arquitetura
@@ -73,7 +71,7 @@ flowchart LR
    `ingest` → `prepare` → `baseline` → `final` → `reload_api`
 
    - Em ~3 minutos o baseline (regressão logística) já está registrado e servido pela API, e o simulador começa a publicar.
-   - Em ~15 minutos a tarefa `final` termina de treinar o modelo campeão (Random Forest otimizada, parâmetros em `src/best_params.json`), move o alias `champion` e a API passa a usá-lo com o limiar escolhido na validação (0,468518, gravado como tag da versão do modelo). A API também confere sozinha, a cada minuto, se o `champion` mudou.
+   - Em 20 a 30 minutos, conforme a máquina, a tarefa `final` termina de treinar o modelo campeão (Random Forest otimizada, parâmetros em `src/best_params.json`), move o alias `champion` e a API passa a usá-lo com o limiar escolhido na validação (0,468518, gravado como tag da versão do modelo). A API também confere sozinha, a cada minuto, se o `champion` mudou.
    - A DAG é diária e idempotente: nas execuções seguintes, cada etapa pula o que já está feito (para refazer tudo, `FORCE_RETRAIN=1` no `.env` e `make up`).
    - A DAG `fraudazero_monitor` roda de hora em hora e registra no MLflow (experimento `monitoramento`) as métricas ao vivo das transações pontuadas.
 
@@ -190,5 +188,6 @@ No Windows, use o Docker Desktop com o backend WSL2 e dê a ele pelo menos 6 GB 
 - **Demo com mais fraudes na tela:** com o padrão (`SIM_INTERVAL_S=0.5`, 2 transações/s) aparece em média uma fraude a cada ~6 min, porque o fluxo tem 0,13% de fraudes. Para a apresentação, use `SIM_INTERVAL_S=0.05` no `.env` (~20 transações/s, uma fraude a cada ~40 s) e `make up`.
 - **Transações sem score:** se a API ficou fora do ar, o subscriber grava a transação sem score e a repontua sozinho a cada 30 s quando a API volta.
 - **Limiar da API:** por padrão vem da tag `threshold` do modelo campeão. Para testar outro ponto de operação, defina `FRAUD_THRESHOLD` no `.env` e rode `make up` de novo.
+- **macOS, `Resource deadlock avoided` (Postgres sem os bancos `mlflow`/`airflow`, ou `ingest` falhando ao ler o CSV):** o projeto está numa pasta sincronizada pelo iCloud (Mesa e Documentos), que tira os arquivos do disco e quebra a leitura pelos contêineres e o próprio `.git`. Clone fora do iCloud (ex.: `~/dev/FraudaZero`) e rode `make reset && make up`.
 - **Linux, erro de permissão em `data/` ou `reports/`:** `sudo chown -R 50000:0 data mlruns reports`.
 - **Recomeçar do zero:** `make reset && make up`.
