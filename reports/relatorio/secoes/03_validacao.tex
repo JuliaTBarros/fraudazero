@@ -1,1 +1,94 @@
-\section{Validação}
+\section{Metodologia de Validação}\label{sec:validacao}
+
+\subsection{Métricas, definidas antes da comparação}\label{sec:metricas}
+
+As métricas foram fixadas antes de treinar qualquer modelo. A métrica principal é a
+\textbf{PR-AUC} (\emph{average precision}) da classe fraude. Em bases muito desbalanceadas, a
+curva precisão-recall é mais informativa que a curva ROC, porque a ROC inclui a taxa de falsos
+positivos, que fica pequena mesmo com milhares de alarmes falsos quando há centenas de milhares
+de transações legítimas \cite{saito2015}. Como métricas secundárias, registramos recall,
+precisão e F1 da classe fraude no limiar de decisão, a matriz de confusão e, só como referência,
+a ROC-AUC. A acurácia não é usada.
+
+\subsection{Protocolo em três conjuntos}
+
+Cada decisão de modelagem usa dados que a etapa seguinte não viu (Tabela~\ref{tab:conjuntos}). O
+treino sem cópias foi dividido no tempo: os 80\% iniciais formam o conjunto de desenvolvimento,
+onde rodam as validações cruzadas e toda a otimização; os 20\% finais formam o holdout temporal,
+usado para comparar os modelos e escolher o campeão e o limiar. O \texttt{stream.csv} é o teste
+final, usado uma única vez, só no campeão, depois de todas as decisões.
+
+\begin{table}[htb]
+  \centering
+  \caption{Os três conjuntos do protocolo de validação.}
+  \label{tab:conjuntos}
+  \begin{tabular}{lrrl}
+    \hline
+    Conjunto            & Linhas  & Fraudes & Papel                             \\
+    \hline
+    Desenvolvimento     & 181.604 & 347     & validação cruzada e otimização    \\
+    Holdout temporal    & 45.401  & 52      & comparação, campeão e limiar      \\
+    \texttt{stream.csv} & 56.962  & 75      & teste final, uma única vez        \\
+    \hline
+  \end{tabular}
+\end{table}
+
+No conjunto de desenvolvimento, cada modelo passa por duas validações cruzadas:
+
+\begin{itemize}
+  \item \textbf{5-fold estratificado:} mantém a proporção de fraudes em cada fold e mede a
+        \textbf{estabilidade} do modelo (média e desvio-padrão entre folds), além da distância
+        entre o desempenho no treino e na validação.
+  \item \textbf{5-fold temporal:} cinco cortes em janela crescente (\texttt{TimeSeriesSplit}),
+        em que o treino vai de 30 mil a 151 mil linhas e a validação é sempre o bloco seguinte,
+        de 30.267 linhas, com 66, 48, 33, 65 e 38 fraudes. É a validação que respeita a ordem do
+        tempo, como recomendado para dados com dependência temporal \cite{bergmeir2012}.
+\end{itemize}
+
+No holdout, cada PR-AUC vem acompanhada de um intervalo de confiança de 95\% por
+\emph{bootstrap} \cite{efron1993}, com 1.000 reamostragens das linhas e semente fixa. Para
+comparar dois modelos, usamos as mesmas reamostragens nos dois e calculamos o intervalo da
+diferença (bootstrap pareado). Todos os pontos aleatórios do projeto usam
+\texttt{random\_state=42}.
+
+\subsection{Por que Leave-One-Out não se aplica}
+
+O Leave-One-Out exigiria 227.005 treinos, um por linha. Pela medição feita numa subamostra, a
+projeção é de 16 a 23 horas só para a regressão logística, o modelo mais barato. Além do custo,
+ele não serve ao problema: cada validação tem uma única linha, então não existe PR-AUC por fold;
+a estimativa tem variância alta; e o método ignora a ordem do tempo, que a análise exploratória
+mostrou ser importante. Para demonstrar o procedimento, rodamos o LOO numa subamostra de 1.000
+linhas (50 fraudes e 950 legítimas, sorteadas com semente fixa), o que deu PR-AUC agregada de
+0,8752. Esse valor não é comparável aos demais, porque a subamostra tem 5\% de fraudes e a PR-AUC
+cresce com a prevalência.
+
+\subsection{Estratificado versus temporal: o vazamento pelo tempo}\label{sec:vazamento}
+
+Os primeiros resultados mostraram uma discrepância. No baseline, o 5-fold estratificado e o
+holdout concordavam (0,720 e 0,733), mas na Random Forest e no MLP o estratificado ficava perto de
+0,85 e o holdout caía para 0,71--0,76. A hipótese foi que o embaralhamento do k-fold estratificado
+coloca fraudes da mesma rajada (Figura~\ref{fig:tempo}) no treino e na validação; um modelo capaz
+de memorizar o treino passa a ``reconhecer'' fraudes irmãs na validação.
+
+A hipótese se confirmou (Figura~\ref{fig:estimativas}). Em todos os modelos flexíveis, o 5-fold
+estratificado superou o temporal em \textbf{0,03 a 0,12} de PR-AUC, de +0,03 no AdaBoost com
+SMOTE (0,801 contra 0,771) a +0,12 no MLP com SMOTE (0,850 contra 0,731). O temporal, por sua
+vez, ficou próximo do holdout. Na regressão logística, que não consegue memorizar o treino, as
+três estimativas coincidem (0,720, 0,716 e 0,733). O viés vem do embaralhamento e cresce com a
+capacidade do modelo.
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=0.78\textwidth]{cmp_07_estratificado_temporal_holdout}
+  \caption{As três estimativas da PR-AUC para cada modelo: 5-fold estratificado e 5-fold
+    temporal (média $\pm$ desvio) e holdout temporal (IC 95\% por bootstrap).}
+  \label{fig:estimativas}
+\end{figure}
+
+Essa constatação definiu o restante do protocolo. O 5-fold estratificado continua útil para
+medir estabilidade, já que seus desvios são baixos (cerca de 0,01 a 0,03), mas não para estimar o
+desempenho futuro nem para ordenar modelos de capacidades diferentes. Por isso, a otimização de
+hiperparâmetros usa o 5-fold temporal como objetivo, e a escolha do campeão usa o holdout. O
+temporal tem um custo: com 33 a 66 fraudes por bloco, seu desvio é alto (0,07 a 0,14), e o
+terceiro corte é o mais difícil para todos os modelos. Por isso o relatório apresenta sempre as
+três estimativas juntas.

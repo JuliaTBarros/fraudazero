@@ -1,1 +1,22 @@
-\section{Conclusão}
+\section{Conclusão}\label{sec:conclusao}
+
+O FraudaZero entrega uma solução completa de detecção de fraudes, da análise dos dados à
+inferência ao vivo. O campeão, uma Random Forest otimizada, obteve no teste final PR-AUC de 0,789,
+recall de 0,707 e precisão de 0,964, com apenas 2 falsos alarmes em 56.962 transações. A
+arquitetura reproduziu esses números transação por transação, com aquisição via MQTT, orquestração
+no Airflow, rastreamento no MLflow, inferência por API e monitoramento no dashboard, tudo com um
+único comando.
+
+O principal aprendizado é metodológico. Em dados com estrutura temporal, o k-fold estratificado
+superestimou os modelos flexíveis em até 0,12 de PR-AUC, e só a comparação com a validação
+temporal e o holdout revelou isso. Da mesma forma, os intervalos de confiança mostraram que, com
+52 fraudes, a diferença entre os melhores modelos não é significativa. Duas conclusões de
+modelagem merecem destaque: o peso de classe balanceado, padrão comum para dados desbalanceados,
+prejudicou a Random Forest e fez o AdaBoost degenerar; e a escolha do limiar é uma decisão de
+negócio entre fraudes perdidas e clientes bloqueados.
+
+Como trabalhos futuros, destacam-se: incorporar variáveis de comportamento do cliente
+(histórico, frequência e valor médio por cartão), que podem atacar as fraudes hoje
+indistinguíveis; simular o atraso real dos rótulos e usar os rótulos confirmados para retreinar o
+modelo e detectar mudanças de distribuição; e definir o limiar a partir de uma matriz de custos
+real.
