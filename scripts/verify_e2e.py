@@ -3,8 +3,8 @@
 Confere, na ordem do fluxo da solução:
   1. API /health no ar e com o modelo carregado
   2. Predição real no /predict (uma fraude e uma legítima do stream, se o arquivo existir)
-  3. Transações chegando no Postgres via MQTT -> subscriber (a contagem cresce em ~15 s)
-  4. MLflow com o modelo `fraudazero@champion` registrado
+  3. Transações chegando no Postgres via MQTT -> subscriber e sendo pontuadas (linhas novas em ~15 s)
+  4. MLflow com o modelo `fraudazero@champion` registrado pela tarefa `final` (tag `threshold`)
   5. Airflow no ar (scheduler saudável)
   6. Dashboard respondendo HTTP 200
 
@@ -131,18 +131,21 @@ def _():
 
 @check(f"Postgres recebendo transações via MQTT (espera {WAIT_S} s)")
 def _():
-    before = int(psql("SELECT count(*) FROM transactions"))
+    # só as linhas que chegaram durante a espera: a tabela inteira esconderia um score que parou
+    start = psql("SELECT extract(epoch FROM now())")
     time.sleep(WAIT_S)
-    after, scored, last = psql(
-        "SELECT count(*), count(score), coalesce(round(extract(epoch FROM now() - max(received_at))), -1)"
-        " FROM transactions"
-    ).split("|")
-    after, scored = int(after), int(scored)
-    detail = (
-        f"{before} -> {after} linhas (+{after - before} em {WAIT_S} s), "
-        f"{scored / max(after, 1):.1%} com score, última há {last} s"
+    new, scored = map(
+        int,
+        psql(
+            "SELECT count(*), count(score) FROM transactions"
+            f" WHERE received_at >= to_timestamp({float(start)})"
+        ).split("|"),
     )
-    return after > before and scored > 0, detail
+    detail = (
+        f"+{new} linhas em {WAIT_S} s, {scored} delas com score"
+        f" ({scored / max(new, 1):.0%})"
+    )
+    return new > 0 and scored > 0, detail
 
 
 @check(f"MLflow com {MODEL}@{ALIAS}")
@@ -154,9 +157,12 @@ def _():
     tags = {t["key"]: t["value"] for t in mv.get("tags", [])}
     status_r, body_r = http(f"{MLFLOW}/api/2.0/mlflow/runs/get?run_id={mv['run_id']}")
     run_name = json.loads(body_r)["run"]["info"].get("run_name", "?")
-    return status == 200, (
-        f"versão {mv['version']}, run {run_name}, limiar (tag) {tags.get('threshold', 'sem tag')}"
-    )
+    detail = f"versão {mv['version']}, run {run_name}, limiar (tag) {tags.get('threshold', 'sem tag')}"
+    if (
+        "threshold" not in tags
+    ):  # só o `final` grava o limiar: sem ele, ainda é o baseline
+        detail += "; o campeão ainda é o baseline, espere a tarefa `final` da DAG"
+    return status == 200 and "threshold" in tags, detail
 
 
 @check("Airflow (webserver e scheduler)")
