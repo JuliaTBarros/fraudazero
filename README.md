@@ -71,7 +71,7 @@ flowchart LR
    `ingest` → `prepare` → `baseline` → `final` → `reload_api`
 
    - Em ~3 minutos o baseline (regressão logística) já está registrado e servido pela API, e o simulador começa a publicar.
-   - Em 20 a 30 minutos, conforme a máquina, a tarefa `final` termina de treinar o modelo campeão (Random Forest otimizada, parâmetros em `src/best_params.json`), move o alias `champion` e a API passa a usá-lo com o limiar escolhido na validação (0,468518, gravado como tag da versão do modelo). A API também confere sozinha, a cada minuto, se o `champion` mudou.
+   - Em 20 a 40 minutos, conforme a máquina, a tarefa `final` termina de treinar o modelo campeão (Random Forest otimizada, parâmetros em `src/best_params.json`), move o alias `champion` e a API passa a usá-lo com o limiar escolhido na validação (0,468518, gravado como tag da versão do modelo). A API também confere sozinha, a cada minuto, se o `champion` mudou.
    - A DAG é diária e idempotente: nas execuções seguintes, cada etapa pula o que já está feito (para refazer tudo, `FORCE_RETRAIN=1` no `.env` e `make up`).
    - A DAG `fraudazero_monitor` roda de hora em hora e registra no MLflow (experimento `monitoramento`) as métricas ao vivo das transações pontuadas.
 
