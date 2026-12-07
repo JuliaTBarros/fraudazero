@@ -159,7 +159,20 @@ Origem: `python -m src.train learning_curve` (03/12/2026), experimento `diagnost
 
 - Aquisição: simulador publica o `stream.csv` no tópico `fraudazero/transactions` (QoS 1) a cada `SIM_INTERVAL_S` (padrão 0,5 s); o subscriber pontua via `POST /predict` e grava em `transactions`.
 - Verificação da API com o campeão (CONTEXTO S2.7): 1ª fraude do stream → score 0,9333, `is_fraud=true`; 1ª legítima → score 2,0e-6. Scores idênticos aos do teste offline.
-- Métricas ao vivo: dashboard (`http://localhost:8501`) e tarefa `monitor` da DAG (experimento `monitoramento`: `live_pr_auc`, `live_recall`, `live_precision`, `live_f1`, `score_failure_rate`, latência p50/p95). TODO(número): registrar os valores de uma execução da demo antes de citar no relatório. **Não use** as runs de `monitoramento` que já existem no MLflow da máquina do Irvin (ex.: `ao-vivo` de 02/12, PR-AUC 0,8356, recall 0,9538, precisão 0,025): a tabela `transactions` daquela stack foi pontuada quase toda pelo baseline (sessão 1, limiar 0,5), então os números misturam modelos e não medem o campeão. Registrar depois de uma demo com o campeão servido desde o início (`make reset && make up`).
+- Métricas ao vivo: dashboard (`http://localhost:8501`) e tarefa `monitor` da DAG (experimento `monitoramento`: `live_pr_auc`, `live_recall`, `live_precision`, `live_f1`, `score_failure_rate`, latência p50/p95). **Medido numa demo completa (03/12/2026):** clone limpo com o código do `main`, campeão servido desde a 1ª transação (limiar 0,468518), `SIM_INTERVAL_S=0.05`, uma volta inteira do stream (execução `1796319982` do simulador, de 14:46 a 15:34, ~20 transações por segundo). Métricas calculadas só sobre as transações dessa execução, com as mesmas fórmulas da tarefa `monitor`:
+
+| Métrica ao vivo (56.962 transações, 75 fraudes) | Valor | Teste offline no `stream.csv` (§7) |
+|---|---|---|
+| PR-AUC | 0,7892 | 0,7892 |
+| ROC-AUC | 0,9737 | 0,9737 |
+| Recall | 0,7067 (53 de 75) | 0,7067 |
+| Precisão | 0,9636 (53 de 55) | 0,9636 |
+| F1 | 0,8154 | 0,8154 |
+| Matriz (TN, FP, FN, TP) | 56.885 / 2 / 22 / 53 | 56.885 / 2 / 22 / 53 |
+| Transações sem score | 0 (0,0%) | — |
+| Latência da inferência (subscriber → API) | p50 18,2 ms · p95 20,7 ms | — |
+
+**O sistema ao vivo reproduz o teste offline transação por transação:** os 56.962 scores gravados pelo pipeline (simulador → MQTT → subscriber → API → Postgres) são iguais aos do `stream_scores.csv` da run do campeão (maior diferença 2,2e-16, erro de arredondamento), e todos os rótulos batem. Nenhuma mensagem se perdeu (linhas 0 a 56.961 contínuas). As runs antigas de `monitoramento` no MLflow da máquina do Irvin **não** devem ser citadas: elas medem uma tabela pontuada quase toda pelo baseline.
 
 ## 10. Limitações (para o relatório)
 
@@ -173,7 +186,7 @@ Origem: `python -m src.train learning_curve` (03/12/2026), experimento `diagnost
 
 DAG `fraudazero_experiments`, disparada numa stack recriada do zero (outra máquina, MLflow vazio, 03/12/2026). Serve para mostrar que os números acima saem do código, não de um MLflow específico.
 
-- **A6 (`compare`, 48 min):** 8 das 9 runs reproduziram exatamente a tabela da §5 (estratificado, temporal, holdout com IC, recall, precisão e F1). A exceção é `mlp-smote`: holdout 0,7168 [0,578; 0,828] (documentado: 0,7069), estratificado 0,8522 ± 0,0129 (0,8496 ± 0,0118), temporal 0,7314 (0,7313). A causa provável é aleatoriedade não fixada na combinação MLP + SMOTE. Nada muda nas conclusões: a RF continua em 1º, e o `mlp-smote` passaria do 5º para o 4º lugar no holdout, ainda dentro do IC dos outros.
+- **A6 (`compare`, 48 min):** 8 das 9 runs reproduziram exatamente a tabela da §5 (estratificado, temporal, holdout com IC, recall, precisão e F1). A exceção é `mlp-smote`: holdout 0,7168 [0,578; 0,828] (documentado: 0,7069), estratificado 0,8522 ± 0,0129 (0,8496 ± 0,0118), temporal 0,7314 (0,7313). As sementes estão fixadas (`SMOTE(random_state=42)` e `MLPClassifier(random_state=42)`, em `src/train.py`), então a causa provável é o ambiente: a run original rodou no `.venv` do Windows e a reprodução, no contêiner Linux do Airflow, com outras builds das bibliotecas numéricas (BLAS com paralelismo), que somam em ordem diferente e mudam os últimos dígitos dos cálculos. No MLP, que treina por muitas iterações do gradiente, essas diferenças se acumulam; o SMOTE gera pontos sintéticos a partir de distâncias e também é sensível a elas. Nada muda nas conclusões: a RF continua em 1º, e o `mlp-smote` passaria do 5º para o 4º lugar no holdout, ainda dentro do IC dos outros.
 - **A7 (`tune`, Random Forest com Optuna TPE, 2 h 33 min nesta máquina):** mesmo resultado da §6, padrão 0,7741 → melhor 0,8009 no trial 22, com os mesmos hiperparâmetros do `src/best_params.json`.
 - **Campeão servido pela API:** holdout 0,7601 [0,626; 0,873] e baseline 0,7330 [0,601; 0,839], iguais à §7 e à §4; a primeira fraude do stream recebe score 0,93329, o mesmo da §9.
 - O número da versão do modelo muda a cada stack recriada (aqui o campeão é a versão 2): por isso o relatório cita sempre o alias `champion`.
