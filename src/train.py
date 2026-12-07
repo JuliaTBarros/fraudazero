@@ -943,14 +943,15 @@ def monitor():
     latência). O `label` é usado só para medir, nunca como entrada do modelo.
     """
     from sqlalchemy import create_engine
-    from sqlalchemy.exc import SQLAlchemyError
+    from sqlalchemy.exc import ProgrammingError
 
     try:
         df = pd.read_sql(
             "SELECT tx_id, received_at, label, score, is_fraud, latency_ms FROM transactions",
             create_engine(config.DATABASE_URL),
         )
-    except SQLAlchemyError as exc:  # tabela ainda não criada pelo subscriber
+    # Só "tabela ainda não criada" vira aviso; Postgres fora do ar derruba a tarefa (e o retry age)
+    except ProgrammingError as exc:
         print(
             f"monitor: tabela transactions indisponível ({exc.__class__.__name__}); nada a registrar"
         )
