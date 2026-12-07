@@ -17,10 +17,12 @@ import pandas as pd
 import plotly.graph_objects as go
 import requests
 import streamlit as st
+from mlflow.exceptions import MlflowException
 from mlflow.tracking import MlflowClient
 from plotly.subplots import make_subplots
 from sklearn.metrics import average_precision_score
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import ProgrammingError
 
 from src.common import config
 
@@ -61,10 +63,14 @@ engine = get_engine()
 
 
 def load_transactions(n):
-    """Últimas `n` transações. Devolve (DataFrame, erro); a tabela pode ainda não existir."""
+    """Últimas `n` transações. Devolve (DataFrame, erro); o erro é None se só falta a tabela."""
     try:
         df = pd.read_sql(QUERY, engine, params={"n": n})
-    except Exception as exc:  # noqa: BLE001 - Postgres subindo ou tabela ainda não criada
+    except (
+        ProgrammingError
+    ):  # tabela ainda não criada pelo subscriber: só está aquecendo
+        return pd.DataFrame(), None
+    except Exception as exc:  # noqa: BLE001 - Postgres fora do ar ou recusando a conexão
         return pd.DataFrame(), exc.__class__.__name__
     df["received_at"] = pd.to_datetime(df["received_at"], utc=True).dt.tz_convert(
         config.DASHBOARD_TZ
@@ -84,9 +90,18 @@ def get_json(url, timeout=2):
 
 @st.cache_data(ttl=60, show_spinner=False)
 def champion_info():
-    """Versão `champion` no MLflow: nome da run, limiar (tag) e métricas registradas."""
+    """Versão `champion` no MLflow: nome da run, limiar (tag) e métricas registradas.
+
+    None se o modelo ou o alias ainda não existem (mesmos códigos de `src/train.py`); qualquer outro
+    erro, como o MLflow fora do ar, sobe para quem chamou.
+    """
     client = MlflowClient(tracking_uri=config.MLFLOW_TRACKING_URI)
-    mv = client.get_model_version_by_alias(config.MODEL_NAME, config.MODEL_ALIAS)
+    try:
+        mv = client.get_model_version_by_alias(config.MODEL_NAME, config.MODEL_ALIAS)
+    except MlflowException as exc:
+        if exc.error_code in {"RESOURCE_DOES_NOT_EXIST", "INVALID_PARAMETER_VALUE"}:
+            return None
+        raise
     run = client.get_run(mv.run_id)
     return {
         "version": mv.version,
@@ -457,7 +472,7 @@ def tab_operation(df, scored, live, threshold):
     )
 
 
-def tab_model(scored, live, api_threshold):
+def tab_model(scored, live, api_threshold, mlflow_up):
     left, right = st.columns([1.2, 1], gap="large")
     with left:
         section(
@@ -489,17 +504,29 @@ def tab_model(scored, live, api_threshold):
             "Métricas registradas no MLflow na escolha do campeão e no teste final.",
         )
         try:
+            # o cliente do MLflow insiste por minutos com o servidor fora; o /health (2 s) decide antes
+            if not mlflow_up:
+                raise ConnectionError("MLflow não respondeu ao /health")
             info = champion_info()
-        except Exception:  # noqa: BLE001 - MLflow fora do ar ou modelo ainda não registrado
+        except Exception as exc:  # noqa: BLE001 - MLflow fora do ar ou com erro
             info = None
             empty_state(
-                "Modelo ainda não registrado no MLflow",
+                "Sem resposta do MLflow",
                 [
-                    "A DAG <b>fraudazero_pipeline</b> treina e registra o campeão"
-                    " (20 a 40 min na primeira vez, conforme a máquina).",
-                    "Acompanhe as tarefas no Airflow, em localhost:8080.",
+                    f"Erro ao consultar o registro: <code>{html.escape(exc.__class__.__name__)}</code>.",
+                    "Confira com <code>docker compose ps mlflow</code> e <code>make logs</code>.",
                 ],
             )
+        else:
+            if info is None:
+                empty_state(
+                    "Modelo ainda não registrado no MLflow",
+                    [
+                        "A DAG <b>fraudazero_pipeline</b> treina e registra o campeão"
+                        " (20 a 40 min na primeira vez, conforme a máquina).",
+                        "Acompanhe as tarefas no Airflow, em localhost:8080.",
+                    ],
+                )
         live_pr = (
             average_precision_score(scored["label"], scored["score"])
             if scored["label"].nunique() == 2
@@ -617,6 +644,16 @@ def page():
     pills = service_status(df, db_error, health)
     header(pills)
 
+    if db_error:
+        empty_state(
+            "Sem conexão com o Postgres",
+            [
+                f"Erro ao ler a tabela <b>transactions</b>: <code>{html.escape(db_error)}</code>.",
+                "Confira com <code>docker compose ps postgres</code> e <code>make logs</code>.",
+            ],
+        )
+        st.html('<p class="fz-note">A página tenta de novo a cada 5 segundos.</p>')
+        return
     if df.empty:
         empty_state(
             "Aquecendo: ainda não chegou nenhuma transação",
@@ -675,7 +712,12 @@ def page():
     with operation:
         tab_operation(df, scored, live, api_threshold)
     with model:
-        tab_model(scored, live, api_threshold)
+        tab_model(
+            scored,
+            live,
+            api_threshold,
+            ("is-down", "MLflow", "fora do ar") not in pills,
+        )
     with infra:
         tab_infra(df, db_error, health, pills)
 
