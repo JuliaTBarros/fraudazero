@@ -1,1 +1,114 @@
-\section{Arquitetura}
+\section{Arquitetura e MLOps}\label{sec:arquitetura}
+
+A solução roda inteira em contêineres, orquestrados por Docker Compose. Um único comando
+(\texttt{make up}, que executa \texttt{docker compose up --build -d}) sobe os oito serviços da
+Figura~\ref{fig:arquitetura}: broker MQTT, banco de dados, Airflow, MLflow, API, consumidor,
+simulador e dashboard. O caminho de um dado pela arquitetura é descrito a seguir, na ordem em que
+ele acontece.
+
+\textbf{Sistema embarcado simulado e MQTT.} No lugar de um terminal de pagamento físico, um
+simulador em Python publica o \texttt{stream.csv} em ordem de tempo, no tópico
+\texttt{fraudazero/transactions} de um broker Eclipse Mosquitto, com QoS 1 (entrega garantida
+ao menos uma vez) \cite{oasis2019}. Cada mensagem é um JSON com um identificador único, as 30
+variáveis da transação e o rótulo histórico. O rótulo existe só para medir o modelo ao vivo e
+nunca é enviado à API. O intervalo entre mensagens é configurável (0,5~s por padrão; 0,05~s na
+demonstração). O broker tem persistência, de modo que mensagens em trânsito sobrevivem a um
+reinício.
+
+\textbf{Recepção, inferência e persistência.} Um consumidor assina o tópico, envia cada transação
+à API e grava o resultado no Postgres, na tabela \texttt{transactions}: variáveis, rótulo, score,
+decisão e latência. A gravação é idempotente, então uma mensagem repetida não duplica a transação.
+Se a API estiver fora do ar, a transação é gravada sem score e repontuada a cada 30 segundos. Se o
+banco cair, o consumidor espera e tenta de novo sem perder a mensagem; testamos isso derrubando o
+Postgres por 20 e por 45 segundos com o fluxo rodando, e nenhuma transação se perdeu.
+
+\begin{figure}[htb]
+  \centering
+  \begin{tikzpicture}[>=latex,
+      box/.style={draw, rounded corners=2pt, align=center, font=\small,
+          inner sep=3pt, minimum height=0.95cm},
+      lbl/.style={font=\scriptsize}]
+    \node[box] (sim)   at (0, 0)        {Simulador\\(sistema embarcado)};
+    \node[box] (mqtt)  at (4.1, 0)      {Mosquitto\\(MQTT, QoS 1)};
+    \node[box] (sub)   at (7.6, 0)      {Consumidor\\(subscriber)};
+    \node[box] (api)   at (11.0, 0)     {API FastAPI\\(inferência)};
+    \node[box] (dash)  at (4.1, -2.1)   {Dashboard\\(Streamlit)};
+    \node[box, minimum width=2.2cm] (pg) at (7.6, -2.1) {Postgres};
+    \node[box] (mlf)   at (11.0, -2.1)  {MLflow\\(registro)};
+    \node[box] (train) at (5.95, -4.2)  {Treino\\(\texttt{train.csv})};
+    \node[box] (af)    at (9.5, -4.2)   {Airflow\\(DAGs)};
+    \draw[->] (sim)  -- node[lbl, above] {publica} (mqtt);
+    \draw[->] (mqtt) -- node[lbl, above] {assina}  (sub);
+    \draw[->] (sub)  -- node[lbl, above] {score}   (api);
+    \draw[->] (sub)  -- node[lbl, right] {grava}   (pg);
+    \draw[->] (pg)   -- node[lbl, above] {lê}      (dash);
+    \draw[->] (api)  -- node[lbl, right] {\texttt{@champion}} (mlf);
+    \draw[->] (train) -- node[lbl, above] {lê}     (af);
+    \draw[->] (af)   -- node[lbl, right] {registra} (mlf);
+  \end{tikzpicture}
+  \caption{Arquitetura do FraudaZero. Todos os serviços rodam em contêineres do mesmo Docker
+    Compose.}
+  \label{fig:arquitetura}
+\end{figure}
+
+\textbf{Orquestração com Airflow.} O Airflow tem três DAGs. A \texttt{fraudazero\_pipeline},
+diária, executa \texttt{ingest} (valida colunas, nulos e rótulos da base), \texttt{prepare}
+(divisão temporal e remoção de cópias), \texttt{baseline}, \texttt{final} (treina o campeão com os
+hiperparâmetros otimizados, registra a versão e move o \emph{alias} \texttt{champion}) e
+\texttt{reload\_api} (avisa a API). Ela é idempotente: só retreina se a configuração do campeão
+mudar, e nunca rebaixa um campeão existente. A \texttt{fraudazero\_monitor}, horária, calcula as
+métricas ao vivo a partir do banco e as registra no MLflow. A \texttt{fraudazero\_experiments}, de
+disparo manual, refaz a comparação e a otimização numa máquina nova; com ela, os resultados da
+Seção~\ref{sec:modelagem} foram reproduzidos numa stack criada do zero.
+
+\textbf{Rastreamento e registro com MLflow.} O MLflow guarda os experimentos com backend no
+Postgres e os artefatos em disco. O modelo em produção é sempre identificado pelo \emph{alias}
+\texttt{champion} no \emph{Model Registry}, e o limiar de decisão fica gravado como \emph{tag} da
+versão. Trocar o modelo em produção é, portanto, mover o \emph{alias}, sem mudar código.
+
+\textbf{API de inferência.} A API, em FastAPI, tem três rotas: \texttt{GET /health} (estado,
+versão e limiar), \texttt{POST /predict} (recebe as variáveis e devolve score, decisão e limiar
+aplicado) e \texttt{POST /reload} (recarrega o campeão). Ela também recarrega o modelo sozinha a
+cada minuto. Treino e API usam a mesma versão do scikit-learn, condição para que o modelo
+serializado carregue.
+
+\textbf{Dashboard.} O dashboard, em Streamlit, lê o banco a cada 5 segundos e mostra o estado de
+cada serviço (API e versão do modelo, MLflow, Postgres e idade da última mensagem MQTT),
+indicadores de negócio (fraudes barradas, fraudes que passaram e clientes legítimos bloqueados, em
+valor), o fluxo de transações por minuto, a distribuição dos scores com o limiar, as últimas
+transações suspeitas, as métricas do modelo em produção e as métricas ao vivo, a latência da
+inferência e um controle deslizante que recalcula a matriz de confusão para outro limiar.
+
+\textbf{Reprodutibilidade.} As versões das bibliotecas são fixadas, todos os pontos aleatórios
+usam semente fixa, os dados são baixados por um comando documentado e um script de verificação
+confere a stack de ponta a ponta. Um fluxo de integração contínua no GitHub valida a formatação do
+código, o \texttt{docker-compose.yml} e os testes unitários a cada \emph{pull request}.
+
+\subsection{Operação ao vivo}
+
+Para validar a integração, o \texttt{stream.csv} inteiro foi publicado numa stack criada do zero,
+com o campeão servido desde a primeira transação, a cerca de 20 transações por segundo (48
+minutos). As métricas calculadas a partir do banco foram idênticas às do teste offline
+(Tabela~\ref{tab:aovivo}). Os 56.962 scores gravados pelo caminho simulador, MQTT, consumidor, API
+e Postgres coincidiram transação por transação com os do teste offline (maior diferença de
+$2{,}2 \times 10^{-16}$, erro de arredondamento), nenhuma mensagem se perdeu e nenhuma transação
+ficou sem score. Essa execução não é um segundo uso do conjunto de teste: nenhuma decisão foi
+tomada com ela, que apenas confirma que o modelo em produção é o mesmo que foi validado.
+
+\begin{table}[htb]
+  \centering
+  \caption{Métricas do sistema ao vivo comparadas às do teste offline no \texttt{stream.csv}.}
+  \label{tab:aovivo}
+  \begin{tabular}{lcc}
+    \hline
+    Métrica                              & Ao vivo              & Offline              \\
+    \hline
+    PR-AUC                               & 0,789                & 0,789                \\
+    Recall                               & 0,707                & 0,707                \\
+    Precisão                             & 0,964                & 0,964                \\
+    Matriz (TN / FP / FN / TP)           & 56.885 / 2 / 22 / 53 & 56.885 / 2 / 22 / 53 \\
+    Transações sem score                 & 0                    & --                   \\
+    Latência da inferência (mediana / p95) & 18,2~ms / 20,7~ms  & --                   \\
+    \hline
+  \end{tabular}
+\end{table}

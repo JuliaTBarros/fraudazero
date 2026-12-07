@@ -1,1 +1,323 @@
-\section{Modelagem}
+\section{Modelagem e Resultados}\label{sec:modelagem}
+
+Todos os experimentos foram rastreados no MLflow \cite{zaharia2018}, em experimentos separados:
+\texttt{baseline}, \texttt{comparacao}, \texttt{otimizacao}, \texttt{campeao} e
+\texttt{diagnostico}. Cada execução registra parâmetros, métricas (holdout, as duas validações
+cruzadas e o treino), artefatos (matriz de confusão, curvas PR e ROC, scores do holdout e
+métricas por fold) e o modelo salvo. Os números desta seção foram copiados desses registros e
+estão consolidados em \texttt{reports/resultados.md}, com a origem de cada um.
+
+\subsection{Baseline: regressão logística}
+
+O baseline é uma regressão logística com \texttt{class\_weight="balanced"}. A escolha se
+justifica por ser um modelo linear, barato, sem capacidade de memorizar o treino e adequado a uma
+classificação binária; ele estabelece o patamar que qualquer modelo mais complexo precisa
+superar. A Tabela~\ref{tab:baseline} resume os resultados.
+
+\begin{table}[htb]
+  \centering
+  \caption{Resultados do baseline (regressão logística).}
+  \label{tab:baseline}
+  \begin{tabular}{lr}
+    \hline
+    Estimativa                      & PR-AUC                 \\
+    \hline
+    Holdout temporal (IC 95\%)      & 0,733 [0,601; 0,839]   \\
+    5-fold estratificado (validação) & 0,720 $\pm$ 0,030     \\
+    5-fold estratificado (treino)   & 0,721 $\pm$ 0,008      \\
+    5-fold temporal (validação)     & 0,716 $\pm$ 0,143      \\
+    \hline
+  \end{tabular}
+\end{table}
+
+O treino e a validação praticamente coincidem, então não há \emph{overfitting}. Por outro lado, o
+modelo não passa de cerca de 0,73 nem no próprio treino, sinal de \emph{underfitting}: a
+fronteira linear limita o que ele consegue aprender. No limiar padrão de 0,5, o peso de classe
+torna o modelo agressivo: ele encontra 47 das 52 fraudes do holdout (recall de 0,904), mas gera
+2.076 falsos alarmes (precisão de 0,022). Isso mostra que o limiar precisa ser escolhido a partir
+dos dados, e não fixado em 0,5 (Seção~\ref{sec:campeao}).
+
+\subsection{Modelos comparados}\label{sec:comparados}
+
+Foram comparadas as cinco famílias indicadas na especificação, com hiperparâmetros padrão
+razoáveis nesta etapa: KNN ($k = 15$, pesos pela distância), árvore de decisão (profundidade
+máxima 10, mínimo de 20 amostras por folha), Random Forest \cite{breiman2001} (200 árvores),
+AdaBoost \cite{freund1997} (200 \emph{stumps}, taxa de aprendizado 0,5) e MLP (camadas de 64 e
+32 neurônios). Para cada família, a forma de tratar o desbalanceamento foi escolhida pelo 5-fold
+temporal, nunca pelo holdout:
+
+\begin{itemize}
+  \item \textbf{Logística, árvore e Random Forest:} \texttt{class\_weight="balanced"}.
+  \item \textbf{AdaBoost:} SMOTE na razão de 1 fraude para 10 legítimas. A versão sem tratamento
+        foi descartada por custo (cerca de 1.000~s por treino). A versão com
+        \texttt{class\_weight} no estimador base degenerou, como discutido adiante.
+  \item \textbf{MLP:} sem SMOTE. Pelo estratificado o SMOTE parecia ajudar (0,850 contra 0,843),
+        mas pelo temporal atrapalhava (0,731 contra 0,755): as fraudes sintéticas interpolam
+        fraudes do mesmo período.
+  \item \textbf{KNN:} subamostragem das legítimas na razão 1 para 50, só no treino de cada fold.
+        O KNN compara cada transação com todo o treino na predição; a subamostra reduz o custo
+        em cerca de dez vezes e a validação mantém a proporção real. O SMOTE piorou o KNN em
+        todos os cortes temporais.
+\end{itemize}
+
+A Tabela~\ref{tab:comparacao} traz os resultados, ordenados pela PR-AUC no holdout. Recall e
+precisão estão no limiar de 0,5.
+
+\begin{table}[htb]
+  \centering
+  \caption{Comparação dos modelos (PR-AUC da classe fraude). Estrat. e Temp.: média do 5-fold
+    estratificado e do 5-fold temporal no desenvolvimento.}
+  \label{tab:comparacao}
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabular}{lrrrcrr}
+    \hline
+    Modelo              & Estrat. & Temp. & Holdout & IC 95\%        & Recall & Precisão \\
+    \hline
+    Random Forest       & 0,854   & 0,774 & 0,759   & [0,619; 0,870] & 0,673  & 0,946    \\
+    Logística (baseline) & 0,720  & 0,716 & 0,733   & [0,601; 0,839] & 0,904  & 0,022    \\
+    MLP                 & 0,843   & 0,755 & 0,719   & [0,577; 0,833] & 0,731  & 0,603    \\
+    KNN (subamostra)    & 0,756   & 0,709 & 0,716   & [0,575; 0,836] & 0,731  & 0,667    \\
+    MLP + SMOTE         & 0,850   & 0,731 & 0,707   & [0,565; 0,821] & 0,731  & 0,585    \\
+    AdaBoost + SMOTE    & 0,801   & 0,771 & 0,696   & [0,572; 0,808] & 0,789  & 0,297    \\
+    Árvore de decisão   & 0,755   & 0,659 & 0,692   & [0,549; 0,825] & 0,789  & 0,094    \\
+    KNN + SMOTE         & 0,732   & 0,645 & 0,605   & [0,449; 0,746] & 0,808  & 0,232    \\
+    AdaBoost balanceado & 0,276   & 0,390 & 0,096   & [0,061; 0,135] & 0,885  & 0,018    \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\textbf{A Random Forest lidera, mas a vantagem precisa ser lida com cuidado.} Ela tem a maior
+PR-AUC no holdout (0,759), no temporal (0,774) e no estratificado (0,854). Porém, com apenas 52
+fraudes no holdout, os intervalos de confiança são largos. O bootstrap pareado mostra que a
+vantagem da Random Forest sobre a logística (+0,027, IC [$-$0,028; +0,085]), o MLP (+0,040, IC
+[$-$0,022; +0,105]) e o KNN \textbf{não é significativa}. Ela só é significativamente melhor que a
+árvore de decisão (+0,066, IC [+0,007; +0,131]), o KNN com SMOTE e o AdaBoost balanceado. O
+baseline, aliás, é competitivo no futuro e foi o melhor no corte temporal mais recente (0,867).
+
+\textbf{A diferença aparece na faixa útil da curva PR (Figura~\ref{fig:curvaspr}).} Com 60\% de
+recall, a Random Forest mantém precisão de cerca de 0,95, contra cerca de 0,8 da logística. Todas
+as curvas desabam entre 75\% e 80\% de recall: de 10 a 14 das 52 fraudes do holdout recebem score
+abaixo de 0,1 em todos os modelos. São as fraudes que, nas variáveis disponíveis, se parecem com
+transações legítimas (Figura~\ref{fig:topv}), e elas impõem um teto de recall com precisão útil
+nesta base.
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=0.62\textwidth]{cmp_03_curvas_pr}
+  \caption{Curvas precisão-recall no holdout temporal (52 fraudes em 45.401 transações), uma por
+    família de modelo.}
+  \label{fig:curvaspr}
+\end{figure}
+
+\textbf{As matrizes de confusão mostram os dois tipos de erro (Figura~\ref{fig:confusao}).} No
+limiar de 0,5, a logística encontra 47 das 52 fraudes, mas bloqueia 2.076 clientes legítimos; a
+árvore de decisão bloqueia 395 e o AdaBoost com SMOTE, 97. A Random Forest está no extremo
+oposto: só 2 falsos alarmes, ao custo de deixar passar 17 fraudes. O MLP e o KNN ficam no meio,
+com 14 fraudes perdidas e 25 e 19 falsos alarmes. Nenhum modelo é o melhor nos dois erros ao mesmo
+tempo, e o limiar fixo de 0,5 favorece um ou outro conforme o modelo; por isso o limiar de
+produção é escolhido a partir dos dados (Seção~\ref{sec:campeao}).
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=0.85\textwidth]{cmp_04_confusao}
+  \caption{Matrizes de confusão no holdout temporal, no limiar de 0,5, da variante escolhida de
+    cada família.}
+  \label{fig:confusao}
+\end{figure}
+
+\textbf{O AdaBoost com estimador balanceado degenera.} Com \texttt{class\_weight="balanced"} no
+\emph{stump} base, o boosting parou com apenas 3 estimadores. O \emph{stump} balanceado marca
+fraude em excesso; medido com os pesos do próprio AdaBoost, o erro sobe de 0,027 para 0,096,
+depois 0,318, e chega a 1,0 na quarta rodada, e o algoritmo SAMME exige erro abaixo de 0,5 para
+continuar. A lição é que o peso de classe no estimador base entra em conflito com a reponderação
+que o AdaBoost já faz; nesse algoritmo, o desbalanceamento deve ser tratado por reamostragem, como
+na variante com SMOTE.
+
+\textbf{Overfitting e underfitting (Figura~\ref{fig:treinovalidacao}).} A Random Forest, o MLP e
+o MLP com SMOTE chegam a PR-AUC de 0,99 a 1,00 no treino, ou seja, memorizam as fraudes vistas. A
+árvore de decisão tem \emph{overfitting} moderado (0,878 no treino contra 0,659 no temporal) e
+desempenho baixo. A logística está no extremo oposto, em \emph{underfitting}. Apesar de
+memorizar o treino, a Random Forest é a que melhor generaliza para o holdout; a memorização não a
+prejudica no futuro, só não se converte em ganho adicional.
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=0.72\textwidth]{cmp_05_treino_validacao}
+  \caption{PR-AUC no treino, na validação estratificada e na validação temporal. A distância entre
+    treino e validação indica \emph{overfitting}.}
+  \label{fig:treinovalidacao}
+\end{figure}
+
+\subsection{Otimização de hiperparâmetros}
+
+Os dois finalistas foram a Random Forest e o MLP com SMOTE. O AdaBoost com SMOTE, segundo colocado
+no temporal (0,771), ficou de fora pelo custo (cerca de 13 vezes o tempo de treino da Random
+Forest) e pelo holdout mais baixo entre os modelos fortes (0,696).
+
+\textbf{Estratégia.} Usamos o Optuna \cite{akiba2019} com o amostrador TPE \cite{bergstra2011}
+nos dois finalistas. O TPE usa os resultados dos trials anteriores para propor os próximos, o que
+rende mais quando cada trial é caro (cinco treinos). Na Random Forest, rodamos também uma busca
+aleatória \cite{bergstra2012} com o mesmo espaço, os mesmos cortes, o mesmo objetivo e o mesmo
+orçamento, para comparar as duas estratégias. O objetivo foi a PR-AUC média do 5-fold temporal no
+desenvolvimento, pelo motivo da Seção~\ref{sec:vazamento}: o estratificado premia a memorização.
+O primeiro trial de cada estudo é a configuração padrão, de modo que o ganho é medido nos mesmos
+cortes. Foram 30 trials por estratégia, limite imposto pelo tempo disponível (1 a 2 minutos por
+trial). Os espaços de busca estão na Tabela~\ref{tab:espacos}.
+
+\begin{table}[htb]
+  \centering
+  \caption{Espaços de busca e configuração padrão de cada hiperparâmetro.}
+  \label{tab:espacos}
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabular}{llll}
+    \hline
+    Modelo & Hiperparâmetro                   & Espaço                                          & Padrão      \\
+    \hline
+    RF     & \texttt{n\_estimators}           & 100--400, passo 50                              & 200         \\
+    RF     & \texttt{max\_depth}              & $\{$None, 8, 12, 16, 24$\}$                     & None        \\
+    RF     & \texttt{min\_samples\_leaf}      & 1--20 (log)                                     & 1           \\
+    RF     & \texttt{max\_features}           & $\{$sqrt, 0,3, 0,5$\}$                          & sqrt        \\
+    RF     & \texttt{class\_weight}           & $\{$balanced, balanced\_subsample, None$\}$     & balanced    \\
+    MLP    & proporção do SMOTE               & 0,01--0,5 (log)                                 & 0,1         \\
+    MLP    & camadas ocultas                  & $\{$(32), (64,32), (128,64), (128,64,32)$\}$    & (64,32)     \\
+    MLP    & \texttt{alpha}                   & $10^{-6}$--$10^{-2}$ (log)                      & $10^{-4}$   \\
+    MLP    & taxa de aprendizado              & $10^{-4}$--$10^{-2}$ (log)                      & $10^{-3}$   \\
+    MLP    & \texttt{batch\_size}             & $\{$100, 200, 500$\}$                           & 200         \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\textbf{Resultados (Tabela~\ref{tab:otimizacao}).} A melhor Random Forest tem 400 árvores,
+profundidade máxima 24, mínimo de 2 amostras por folha, 30\% das variáveis por divisão e
+\textbf{nenhum peso de classe}. Pela análise de importância fANOVA \cite{hutter2014}, o
+\texttt{class\_weight} responde por 0,97 da variação do objetivo: sem peso de classe, a média dos
+trials é 0,797, contra 0,773 com \texttt{balanced}. Com cerca de 500 vezes mais peso por fraude,
+cada fraude vira uma região inteira da árvore, e o modelo memoriza casos específicos que não se
+repetem. No MLP, o hiperparâmetro dominante é a taxa de aprendizado (importância de 0,67), e a
+proporção de SMOTE escolhida (0,017) é praticamente nenhuma, o que confirma a escolha da etapa
+anterior.
+
+\begin{table}[htb]
+  \centering
+  \caption{Resultado da otimização (PR-AUC): configuração padrão e melhor configuração.}
+  \label{tab:otimizacao}
+  \begin{tabular}{llcc}
+    \hline
+    Modelo        & Estratégia      & Temporal                    & Holdout                     \\
+    \hline
+    Random Forest & Optuna TPE      & 0,774 $\rightarrow$ 0,801   & 0,759 $\rightarrow$ 0,760   \\
+    Random Forest & Busca aleatória & 0,774 $\rightarrow$ 0,799   & não avaliado                \\
+    MLP + SMOTE   & Optuna TPE      & 0,731 $\rightarrow$ 0,759   & 0,707 $\rightarrow$ 0,722   \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\textbf{TPE versus busca aleatória (Figura~\ref{fig:tpe}).} O melhor valor final quase empata
+(0,801 contra 0,799). As duas buscas compartilham os 10 primeiros trials aleatórios, por usarem a
+mesma semente; a partir daí, o TPE explorou melhor a região boa: nos trials 10 a 29, sua média
+foi 0,794 contra 0,781, com 14 trials acima de 0,795 contra 4. Com orçamento pequeno, as duas
+estratégias chegam perto do topo, mas o TPE chega com mais consistência.
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=0.66\textwidth]{opt_random-forest_historico}
+  \caption{Otimização da Random Forest: melhor PR-AUC temporal até cada trial, Optuna TPE contra
+    busca aleatória.}
+  \label{fig:tpe}
+\end{figure}
+
+\textbf{O ganho no holdout é pequeno.} Na Random Forest, a otimização subiu o temporal em 0,027,
+mas o holdout em apenas 0,001, dentro do ruído; no MLP, o holdout subiu 0,015. Parte do ganho na
+validação cruzada é otimismo de seleção (o melhor de 30 trials num objetivo com desvio de cerca de
+0,10). A otimização melhorou sobretudo a calibração dos scores: a ROC-AUC da Random Forest no
+holdout subiu de 0,9273 para 0,9515.
+
+\subsection{Escolha do campeão e do limiar}\label{sec:campeao}
+
+\textbf{O campeão é a Random Forest otimizada.} Ela tem a maior PR-AUC no holdout (0,760, IC
+[0,626; 0,873]) e no temporal (0,801), e as três estimativas apontam para o mesmo modelo. Como a
+vantagem sobre a logística e o MLP não é significativa no holdout, a escolha se apoia na
+consistência entre as estimativas e na precisão muito maior na faixa útil da curva PR. O modelo
+final foi retreinado em todo o treino (227.005 linhas) e registrado no MLflow como modelo
+\texttt{fraudazero}, com o \emph{alias} \texttt{champion}.
+
+\textbf{Limiar.} O limiar escolhido é o que maximiza o F1 da classe fraude no holdout:
+$\approx$0,47 (0,4685). Para não usar scores ``dentro da amostra'', ele foi escolhido nos scores
+do modelo com os mesmos hiperparâmetros treinado só no desenvolvimento. A
+Tabela~\ref{tab:pontos} e a Figura~\ref{fig:limiar} mostram o efeito. Na prática, o limiar ótimo
+fica num platô e quase não difere de 0,5 (uma fraude a mais detectada). A alternativa com recall
+de pelo menos 0,80 mostra o custo de buscar mais fraudes: detectar 5 fraudes a mais custa 93
+falsos alarmes a mais. A escolha entre os dois pontos de operação é uma decisão de negócio, que
+depende do custo de uma fraude aprovada em relação a um cliente bloqueado. O limiar fica gravado
+como \emph{tag} da versão do modelo, e a API o aplica automaticamente.
+
+\begin{table}[htb]
+  \centering
+  \caption{Pontos de operação do campeão no holdout (45.401 transações, 52 fraudes).}
+  \label{tab:pontos}
+  \begin{tabular}{lrrrrrrrr}
+    \hline
+    Ponto                  & Limiar & TN     & FP & FN & TP & Recall & Precisão & F1    \\
+    \hline
+    F1 máximo (produção)   & 0,469  & 45.347 & 2  & 15 & 37 & 0,712  & 0,949    & 0,813 \\
+    Recall $\geq$ 0,80     & 0,039  & 45.254 & 95 & 10 & 42 & 0,808  & 0,307    & 0,444 \\
+    Referência             & 0,500  & 45.347 & 2  & 16 & 36 & 0,692  & 0,947    & 0,800 \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=0.66\textwidth]{a8_01_limiar}
+  \caption{Precisão, recall e F1 do campeão no holdout em função do limiar de decisão.}
+  \label{fig:limiar}
+\end{figure}
+
+\subsection{Teste final no \texttt{stream.csv}}
+
+Depois de todas as decisões, o campeão foi avaliado uma única vez nos 20\% finais da base, que
+nenhuma etapa anterior tinha visto (Tabela~\ref{tab:teste}). A PR-AUC no \texttt{stream.csv}
+(0,789) ficou acima da do holdout (0,760) e dentro do intervalo de confiança dele, sem sinal de
+degradação no período mais recente. Das 75 fraudes, 53 foram detectadas, com apenas 2 falsos
+alarmes em 56.962 transações. Esta é a estimativa de generalização do relatório, livre do viés de
+seleção que afeta o holdout.
+
+\begin{table}[htb]
+  \centering
+  \caption{Teste final do campeão no \texttt{stream.csv} (56.962 transações, 75 fraudes), com o
+    limiar de produção.}
+  \label{tab:teste}
+  \begin{tabular}{lr}
+    \hline
+    Métrica                    & Valor                  \\
+    \hline
+    PR-AUC (IC 95\%)           & 0,789 [0,696; 0,872]   \\
+    ROC-AUC                    & 0,974                  \\
+    Recall                     & 0,707 (53 de 75)       \\
+    Precisão                   & 0,964 (53 de 55)       \\
+    F1                         & 0,815                  \\
+    Matriz (TN / FP / FN / TP) & 56.885 / 2 / 22 / 53   \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\subsection{Curva de aprendizado}
+
+Para saber se mais dados ajudariam, treinamos o campeão e o baseline com 10\%, 20\%, 40\%, 60\%,
+80\% e 100\% do desenvolvimento, sempre com o trecho mais recente, para que a distância até o
+holdout não mudasse (Figura~\ref{fig:aprendizado}). A Random Forest memoriza o treino com
+qualquer tamanho (PR-AUC de 0,98 a 1,00), e a distância para o holdout não diminui com mais dados:
+o \emph{overfitting} é estrutural, não falta de dados. O holdout da Random Forest sobe de
+0,684--0,689 (10\% e 20\%) para 0,756 com 40\% e fica entre 0,756 e 0,760 até 100\%. A
+logística, a partir de 40\%, tem treino e holdout juntos e estáveis, confirmando o
+\emph{underfitting}. A conclusão é que mais linhas do mesmo período dificilmente melhorariam o
+modelo; ganhos viriam de variáveis novas ou de mais fraudes (o desenvolvimento tem só 347). As
+frações de 10\% e 20\% devem ser lidas com cautela: a menor tem só 7 fraudes.
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=\textwidth]{a9_curva_aprendizado}
+  \caption{Curva de aprendizado: PR-AUC no treino e no holdout em função da fração do
+    desenvolvimento usada no treino, para o campeão e o baseline.}
+  \label{fig:aprendizado}
+\end{figure}

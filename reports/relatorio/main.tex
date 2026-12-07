@@ -1,8 +1,10 @@
 % Relatório do FraudaZero no template SBC oficial (sbc-template.sty e sbc.bst sem alterações).
 % Cabeçalho igual ao do sbc-template.tex do pacote da SBC, com uma diferença: o exemplo oficial
 % declara inputenc duas vezes (utf8 e latin1); aqui fica só utf8, porque os .tex estão em UTF-8.
+% Pacotes extras só de conteúdo, sem mexer em margens, fontes ou espaçamento: tikz (Figura da
+% arquitetura).
 % Compilar nesta pasta: pdflatex main && bibtex main && pdflatex main && pdflatex main
-% (ou latexmk -pdf main). O PDF final vai para reports/ (ver reports/README.md).
+% (ou latexmk -pdf main). O PDF final vai para reports/fraudazero.pdf (ver reports/README.md).
 
 \documentclass[12pt]{article}
 
@@ -10,12 +12,20 @@
 \usepackage{graphicx,url}
 \usepackage[utf8]{inputenc}
 \usepackage[brazil]{babel}
+\usepackage{tikz}
+
+% As figuras ficam em reports/figs (geradas pelos notebooks e pelo src/train.py)
+\graphicspath{{../figs/}}
+
+% No babel brazil, " é atalho ativo; o relatório usa " só em código (class_weight="balanced")
+\AtBeginDocument{\shorthandoff{"}}
 
 \sloppy
 
-\title{FraudaZero}
+\title{FraudaZero: detecção de fraudes em cartão de crédito\\
+  com pipeline de MLOps de ponta a ponta}
 
-\author{Irvin Amilcar\inst{1}, Jeronimo Rossi\inst{1}, Julia Torres de Barros\inst{1},
+\author{Irvin Amilcar\inst{1}, Jeronimo Rossi\inst{1}, Julia Torres de Barros\inst{1},\\
   Matheus Martins Veríssimo\inst{1}, Vinícius José Matias Marques\inst{1}}
 
 \address{CESAR School -- Recife, PE -- Brasil}
@@ -25,11 +35,25 @@
 \maketitle
 
 \begin{abstract}
-  % TODO: abstract (até 10 linhas, na primeira página)
+  This report describes FraudaZero, an end-to-end machine learning solution for credit card
+  fraud detection on a dataset with only 0.17\% fraudulent transactions. We compared a logistic
+  regression baseline with KNN, decision trees, Random Forest, AdaBoost and MLP under three
+  estimates: stratified 5-fold, temporal 5-fold and a temporal holdout with bootstrap confidence
+  intervals. Stratified folds overestimated flexible models by 0.03 to 0.12 in PR-AUC. The tuned
+  Random Forest, evaluated once on the final 20\% of the data, reached a PR-AUC of 0.789, recall
+  of 0.707 and precision of 0.964. The model is served by an API inside a Docker Compose stack
+  with MQTT, Airflow, MLflow and a dashboard.
 \end{abstract}
 
 \begin{resumo}
-  % TODO: resumo (até 10 linhas, na primeira página)
+  Este relatório descreve o FraudaZero, uma solução de aprendizado de máquina de ponta a ponta
+  para detectar fraudes em cartão de crédito numa base com apenas 0,17\% de fraudes. Comparamos
+  um baseline de regressão logística com KNN, árvore de decisão, Random Forest, AdaBoost e MLP em
+  três estimativas: 5-fold estratificado, 5-fold temporal e holdout temporal com intervalos de
+  confiança por bootstrap. O 5-fold estratificado superestimou os modelos flexíveis em 0,03 a
+  0,12 de PR-AUC. A Random Forest otimizada, avaliada uma única vez nos 20\% finais da base,
+  obteve PR-AUC de 0,789, recall de 0,707 e precisão de 0,964. O modelo é servido por uma API
+  numa stack Docker Compose com MQTT, Airflow, MLflow e dashboard.
 \end{resumo}
 
 \input{secoes/01_introducao}
@@ -40,9 +64,7 @@
 \input{secoes/06_limitacoes}
 \input{secoes/07_conclusao}
 
-% Referências: descomente as duas linhas abaixo quando houver a primeira \cite{...}.
-% Com o referencias.bib vazio, o BibTeX gera uma lista sem itens e o LaTeX acusa erro.
-% \bibliographystyle{sbc}
-% \bibliography{referencias}
+\bibliographystyle{sbc}
+\bibliography{referencias}
 
 \end{document}

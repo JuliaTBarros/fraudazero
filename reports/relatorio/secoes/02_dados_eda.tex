@@ -1,1 +1,150 @@
-\section{Dados e Análise Exploratória}
+\section{Dados e Análise Exploratória}\label{sec:dados}
+
+\subsection{Base de dados e divisão temporal}
+
+A base é a \emph{Credit Card Fraud Detection}, publicada no Kaggle pelo grupo de aprendizado de
+máquina da ULB \cite{dalpozzolo2015,ulb2018}. Ela reúne 284.807 transações feitas por portadores
+de cartão europeus ao longo de cerca de dois dias, das quais 492 são fraudes (0,1727\%). Há 31
+colunas numéricas: \texttt{Time} (segundos desde a primeira transação), \texttt{V1} a
+\texttt{V28} (componentes de uma PCA aplicada pelos autores para anonimizar as variáveis
+originais), \texttt{Amount} (valor) e \texttt{Class} (1 para fraude). Não há valores ausentes.
+
+Como o sistema deve aprender com o passado e pontuar o futuro, a base foi ordenada por
+\texttt{Time} e dividida em dois arquivos (Tabela~\ref{tab:arquivos}). Os 80\% iniciais formam a
+base de treinamento (\emph{bootstrap dataset}); os 20\% finais formam o \texttt{stream.csv}, que
+o sistema embarcado simulado publica via MQTT e que também serve de teste final do modelo
+campeão. Os valores de \texttt{Time} do \texttt{stream.csv} nunca aparecem no treino.
+
+\begin{table}[htb]
+  \centering
+  \caption{Arquivos gerados a partir da base original, ordenada por \texttt{Time}.}
+  \label{tab:arquivos}
+  \begin{tabular}{lrrrr}
+    \hline
+    Arquivo                           & Linhas  & Fraudes & \% fraude & Cópias exatas \\
+    \hline
+    Base original                     & 284.807 & 492     & 0,1727\%  & 1.081         \\
+    Treino (80\% iniciais)            & 227.845 & 417     & 0,1830\%  & 840           \\
+    \texttt{stream.csv} (20\% finais) & 56.962  & 75      & 0,1317\%  & 241           \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\subsection{Estatísticas descritivas}
+
+No treino, \texttt{Amount} tem média 90,82, mediana 23,40 e máximo 19.656,53, com assimetria de
+14,07, que cai para 0,14 depois da transformação \texttt{log1p}. Nas fraudes, a mediana é 12,31
+e o máximo, 2.125,87. As variáveis \texttt{V1} a \texttt{V28} já são centradas pela PCA, com
+desvio-padrão entre 0,33 e 1,94. A análise completa, com sete visualizações interpretadas, está
+no notebook \texttt{01\_eda.ipynb}; as seis mais relevantes são discutidas a seguir.
+
+\subsection{Visualizações e interpretação}
+
+% As figuras de EDA saem do notebook com um título "Fig. N" na faixa de cima, numerado na ordem
+% do notebook; o trim corta essa faixa para valer só a numeração e a legenda do relatório.
+
+\textbf{Desbalanceamento (Figura~\ref{fig:classes}).} O treino tem 417 fraudes contra 227.428
+transações legítimas, uma razão de cerca de 1 para 545. A consequência direta é que a acurácia
+não serve como métrica: ela premia o modelo que ignora a classe de interesse. Por isso a métrica
+principal do projeto é a PR-AUC (Seção~\ref{sec:metricas}).
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=0.48\textwidth,trim=0 0 0 22.68bp,clip]{eda_01_classes}
+  \caption{Distribuição das classes no treino (escala logarítmica).}
+  \label{fig:classes}
+\end{figure}
+
+\textbf{Valor da transação (Figura~\ref{fig:amount}).} As fraudes se concentram em valores
+baixos: 37,6\% delas têm valor de até 1,50, e 105 têm valor de exatamente 1,00. Esse padrão é
+compatível com o ``teste de cartão'', em que o fraudador faz uma compra pequena para confirmar que
+o cartão funciona. A distribuição é muito assimétrica, o que justifica o \texttt{log1p} antes da
+padronização.
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=0.6\textwidth,trim=0 0 0 30.24bp,clip]{eda_02_amount}
+  \caption{Distribuição do valor da transação por classe, em escala logarítmica.}
+  \label{fig:amount}
+\end{figure}
+
+\textbf{Volume e fraude ao longo do tempo (Figura~\ref{fig:tempo}).} O volume segue um ciclo
+diário claro, com vales de madrugada. A taxa de fraude se comporta ao contrário: dispara
+justamente nos vales e chega a 2,05\% na hora 26, mais de dez vezes a média. Além disso, as
+fraudes aparecem em rajadas concentradas em poucas horas. Essa estrutura temporal tem duas
+consequências que guiam o restante do trabalho: o \texttt{Time} bruto não deve entrar no modelo
+(seus valores futuros nunca foram vistos), e uma validação que embaralha o tempo pode colocar
+fraudes da mesma rajada no treino e na validação (Seção~\ref{sec:vazamento}).
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=0.68\textwidth,trim=0 0 0 25.2bp,clip]{eda_03_tempo}
+  \caption{Volume de transações por hora (acima) e taxa de fraude por hora (abaixo), nas
+    primeiras 40 horas da base.}
+  \label{fig:tempo}
+\end{figure}
+
+\textbf{Hora do dia (Figura~\ref{fig:hora}).} Somando os dois dias, a taxa de fraude é de
+1,71\% às 2h e 1,04\% às 4h, contra 0,18\% na média. Ao contrário do \texttt{Time} bruto, a hora
+do dia se repete no futuro e carrega sinal, por isso foi a forma escolhida para representar o
+tempo.
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=0.62\textwidth,trim=0 0 0 24.84bp,clip]{eda_04_hora_do_dia}
+  \caption{Taxa de fraude por hora do dia, com os dois dias somados.}
+  \label{fig:hora}
+\end{figure}
+
+\textbf{Correlação com a classe (Figura~\ref{fig:correlacao}).} As variáveis mais associadas à
+fraude são \texttt{V17} ($-$0,364), \texttt{V14} ($-$0,313), \texttt{V12} ($-$0,269) e
+\texttt{V10} ($-$0,240). \texttt{Amount} e \texttt{Time} têm correlação praticamente nula com a
+classe, o que indica que o sinal está nas componentes da PCA e em relações não lineares, e não no
+valor ou no instante da transação isoladamente.
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=0.45\textwidth,trim=0 0 0 23.76bp,clip]{eda_05_correlacao}
+  \caption{Correlação de cada variável com a classe fraude.}
+  \label{fig:correlacao}
+\end{figure}
+
+\textbf{Separabilidade (Figura~\ref{fig:topv}).} Nas quatro variáveis mais correlacionadas, as
+fraudes ficam na cauda negativa, mas uma parte delas se sobrepõe às legítimas. A projeção PCA em
+duas dimensões (Fig.~7 do notebook) confirma o quadro: a maioria das fraudes está longe do núcleo
+das legítimas, mas uma parcela fica dentro dele. Essas fraudes ``disfarçadas'' antecipam um teto
+de recall, observado em todos os modelos (Seção~\ref{sec:comparados}).
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=0.9\textwidth,trim=0 0 0 28.44bp,clip]{eda_06_top_v}
+  \caption{Distribuição das quatro variáveis mais correlacionadas com a fraude, por classe.}
+  \label{fig:topv}
+\end{figure}
+
+\subsection{Tratamento dos dados}
+
+Todas as transformações, exceto a remoção de cópias, ficam dentro de um \texttt{Pipeline} do
+scikit-learn \cite{pedregosa2011} ou do imbalanced-learn \cite{lemaitre2017}. Assim elas são
+ajustadas apenas nos dados de treino de cada fold, e a API recebe as variáveis brutas, sem
+precisar repetir o pré-processamento. As decisões foram:
+
+\begin{itemize}
+  \item \textbf{Valores ausentes:} não há, então nenhuma imputação foi necessária.
+  \item \textbf{Cópias exatas:} 840 linhas repetidas foram removidas do treino, que ficou com
+        227.005 linhas e 399 fraudes. Cópias poderiam cair em lados opostos de um corte de
+        validação e inflar as métricas.
+  \item \textbf{\texttt{Amount}:} \texttt{log1p} seguido de padronização. Os valores extremos
+        foram mantidos, porque transações de valor alto são legítimas e plausíveis, e remover
+        \emph{outliers} numa base de fraude arrisca descartar justamente os casos raros.
+  \item \textbf{\texttt{Time}:} convertido em hora do dia e representado por seno e cosseno, para
+        que 23h e 0h fiquem próximas. A API continua recebendo \texttt{Time} bruto; a conversão
+        acontece dentro do modelo.
+  \item \textbf{\texttt{V1}--\texttt{V28}:} padronizadas, o que importa para os modelos baseados
+        em distância (KNN) e gradiente (MLP, regressão logística).
+  \item \textbf{Encoding:} não se aplica, pois todas as variáveis são numéricas.
+  \item \textbf{Desbalanceamento:} tratado com \texttt{class\_weight}, SMOTE \cite{chawla2002} ou
+        subamostragem, sempre como passo do \texttt{Pipeline}, aplicado só nos folds de treino.
+        Reamostrar antes da divisão colocaria pontos sintéticos derivados da validação no treino,
+        o que é vazamento de dados.
+\end{itemize}
