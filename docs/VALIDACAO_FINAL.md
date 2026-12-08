@@ -72,12 +72,12 @@ Validação da `main` em `e85be89` (depois do merge do PR #6, relatório). A sta
    | Depois da Random Forest (v2) | 2.874 | 0 |
 
    A janela de 5 mil do dashboard mistura as duas fases e mostra "120 compras legítimas bloqueadas". Para a demo, dê `make reset && make up` com antecedência, ou use a janela de 1 mil depois que a v2 subir.
-4. **Achados da revisão de tratamento de erros ainda abertos** (não corrigidos, porque mudam comportamento ou números):
-   - **#4 (média):** a DAG `fraudazero_monitor` calcula as métricas ao vivo sobre a tabela inteira e mistura baseline e campeão, como no item 3. Correção: filtrar por `received_at >= creation_timestamp` da versão `champion`.
-   - **#5 (baixa-média):** `_has_champion`, `_set_champion_if_missing` e `final` tratam qualquer `MlflowException` como "não há champion". Um erro 5xx momentâneo do MLflow pode rebaixar o alias para o baseline. Correção: relançar quando o `error_code` não for de "não encontrado" (confirmar o código na versão 2.x fixada).
-   - **#6 (baixa):** o `make verify` dá PASS mesmo se as transações novas pararam de ser pontuadas, porque conta a tabela inteira. Também dá PASS se o `champion` ainda for o baseline. Correção: contar só as linhas recentes e exigir a tag `threshold`.
-   - **#7 (baixa):** com o Postgres fora, o dashboard mostra "Aquecendo: ainda não chegou nenhuma transação"; com o MLflow fora, mostra "Modelo ainda não registrado". Correção: mostrar o erro real.
-   - **#8 (baixa):** o `stream_test` reabre a run do campeão. Uma exceção no meio a deixa como FAILED, com métricas parciais. Correção: gerar as figuras antes de abrir a run.
+4. **Achados da revisão de tratamento de erros (#4 a #8): corrigidos** na branch `revisao/achados-erros` e testados numa stack nova (`make up` do zero, campeão v2 em 31 min):
+   - **#4:** o `monitor` só lê as transações que chegaram depois do registro do `champion` atual (mais 1 min de margem para a API recarregar) e grava `model_version` na run. Com a v1, leu 148 das 312 linhas; com a v2, 954 das 4.712.
+   - **#5:** `_get_champion()` só trata como "sem champion" os códigos `RESOURCE_DOES_NOT_EXIST` (modelo não existe) e `INVALID_PARAMETER_VALUE` (alias não existe), conferidos no código do MLflow 2.22. Qualquer outro erro é relançado. Teste unitário novo em `tests/test_unit.py` (13 passaram).
+   - **#6:** o `make verify` conta só as linhas que chegaram durante a espera e exige a tag `threshold`. Com o baseline servindo, a checagem do MLflow falha e explica o motivo; com a API parada, a do Postgres falha ("+31 linhas, 0 com score"). Com a v2, 6 de 6.
+   - **#7:** o dashboard mostra "Sem conexão com o Postgres" (`OperationalError`) e "Sem resposta do MLflow" (`ConnectionError`). Para o MLflow, consulta antes o `/health` (2 s), porque o cliente do MLflow insiste por minutos com o servidor fora e a aba ficava em branco. Tabela ainda não criada continua como "Aquecendo".
+   - **#8:** o `stream_test` calcula e desenha tudo antes de reabrir a run do campeão. Rodado com a v2: run FINISHED, métricas `stream_*` e os 3 artefatos.
 5. **`make test` e `make verify` chamam `python`.** Funcionam com o `.venv` ativado, como diz o README. Sem ele, no macOS falham com `python: No such file or directory`.
 
 ## Histórico de commits
